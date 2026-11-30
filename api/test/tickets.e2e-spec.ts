@@ -1812,9 +1812,14 @@ describe('Tickets', () => {
       .expect(200);
     expect(closedAdmin.body.canRemove).toBe(true);
 
-    const rejectedTicket = await fileTicket(app, reporter.token, facilities.id, {
-      title: 'Broken light',
-    });
+    const rejectedTicket = await fileTicket(
+      app,
+      reporter.token,
+      facilities.id,
+      {
+        title: 'Broken light',
+      },
+    );
     await app.get(PrismaService).ticket.update({
       where: { id: rejectedTicket.body.id },
       data: { status: TicketStatus.REJECTED },
@@ -1923,13 +1928,12 @@ describe('Tickets', () => {
       .get(`/api/tickets/${ticket.id}/photos`)
       .set('Authorization', `Bearer ${technician.token}`)
       .expect(200);
-    expect(listed.body.photos.map((photo: { id: number }) => photo.id)).toEqual([
-      first.body.id,
-      second.body.id,
-    ]);
-    expect(listed.body.photos.map((photo: { id: number }) => photo.id)).not.toContain(
-      elsewhere.body.id,
+    expect(listed.body.photos.map((photo: { id: number }) => photo.id)).toEqual(
+      [first.body.id, second.body.id],
     );
+    expect(
+      listed.body.photos.map((photo: { id: number }) => photo.id),
+    ).not.toContain(elsewhere.body.id);
   });
 
   it('refuses a photo from the creator, a non-image, and a file over 5 MB', async () => {
@@ -2005,18 +2009,28 @@ describe('Tickets', () => {
     }).expect(400);
     expect(open.body.message).toBe('This ticket accepts no photo');
 
-    const rejectedTicket = await fileTicket(app, reporter.token, facilities.id, {
-      title: 'Broken light',
-    });
+    const rejectedTicket = await fileTicket(
+      app,
+      reporter.token,
+      facilities.id,
+      {
+        title: 'Broken light',
+      },
+    );
     await app.get(PrismaService).ticket.update({
       where: { id: rejectedTicket.body.id },
       data: { status: TicketStatus.REJECTED },
     });
-    const rejected = await postPhoto(app, rejectedTicket.body.id, reporter.token, {
-      bytes: Buffer.from('rejected'),
-      name: 'rejected.jpg',
-      type: 'image/jpeg',
-    }).expect(400);
+    const rejected = await postPhoto(
+      app,
+      rejectedTicket.body.id,
+      reporter.token,
+      {
+        bytes: Buffer.from('rejected'),
+        name: 'rejected.jpg',
+        type: 'image/jpeg',
+      },
+    ).expect(400);
     expect(rejected.body.message).toBe('This ticket accepts no photo');
 
     await assignAndResolve(app, ticket.id, {
@@ -2099,6 +2113,106 @@ describe('Tickets', () => {
     await request(app.getHttpServer())
       .get(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
       .expect(401);
+  });
+
+  it('lets an admin remove a photo after the ticket is closed', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    await assignAndResolve(app, ticket.id, {
+      adminToken: admin.token,
+      technicianToken: technician.token,
+      assigneeId: technician.user.id,
+    });
+    const created = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('done'),
+      name: 'done.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ status: 'CLOSED' })
+      .expect(200);
+
+    const assignee = await request(app.getHttpServer())
+      .delete(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(403);
+    expect(assignee.body.message).toBe('Only an admin can remove a photo');
+
+    const creator = await request(app.getHttpServer())
+      .delete(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(403);
+    expect(creator.body.message).toBe('Only an admin can remove a photo');
+
+    const stillThere = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(stillThere.body.photos).toEqual([
+      {
+        id: created.body.id,
+        fileName: 'done.jpg',
+        createdAt: created.body.createdAt,
+      },
+    ]);
+    expect(stillThere.body.canRemove).toBe(true);
+
+    await request(app.getHttpServer())
+      .delete(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(204);
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(after.body.photos).toEqual([]);
+
+    await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(404);
+  });
+
+  it('hides photo removal from someone who cannot see the ticket', async () => {
+    const { technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+    const created = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('leak-photo'),
+      name: 'leak.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .send({
+        name: 'Other Reporter',
+        email: 'other.reporter@example.com',
+        password: 'password',
+      })
+      .expect(201);
+    const other = await signIn(app, 'other.reporter@example.com');
+
+    const hidden = await request(app.getHttpServer())
+      .delete(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .expect(404);
+    expect(hidden.body.message).toBe('Ticket not found');
+
+    await request(app.getHttpServer())
+      .delete(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .expect(401);
+
+    const listed = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(listed.body.photos).toHaveLength(1);
   });
 });
 

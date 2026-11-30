@@ -42,7 +42,9 @@ export async function removePhotoFile(key: PhotoKey): Promise<void> {
 
 function photoPath(key: PhotoKey): string {
   const full = path.resolve(uploadsDir, key);
-  const root = uploadsDir.endsWith(path.sep) ? uploadsDir : `${uploadsDir}${path.sep}`;
+  const root = uploadsDir.endsWith(path.sep)
+    ? uploadsDir
+    : `${uploadsDir}${path.sep}`;
   if (!full.startsWith(root)) {
     throw new Error('Could not read the photo');
   }

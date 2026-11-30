@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Role, TicketStatus } from '../generated/prisma/client.js';
 import { AuthUser } from '../auth/auth-user.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -10,7 +15,11 @@ import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { canComment } from './comment-access.js';
 import { canAdd, canRemove } from './photo-access.js';
 import { readPhotoFile, removePhotoFile, savePhoto } from './photo-files.js';
-import { isPhotoKey, type ImageType, type PhotoUpload } from './photo-upload.js';
+import {
+  isPhotoKey,
+  type ImageType,
+  type PhotoUpload,
+} from './photo-upload.js';
 import {
   nextAction,
   transitionStatus,
@@ -436,6 +445,39 @@ export class TicketsService {
       throw new NotFoundException('Ticket not found');
     }
     return file;
+  }
+
+  async removePhoto(user: AuthUser, ticketId: number, photoId: number) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        reporter: { select: person },
+        assignee: { select: person },
+        attachments: {
+          where: { id: photoId },
+          select: { url: true },
+        },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    const stored = ticket.attachments[0];
+    if (!stored) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (!canRemove(user)) {
+      throw new ForbiddenException('Only an admin can remove a photo');
+    }
+    const removed = await this.prisma.attachment.deleteMany({
+      where: { id: photoId, ticketId },
+    });
+    if (removed.count !== 1) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (isPhotoKey(stored.url)) {
+      await removePhotoFile(stored.url);
+    }
   }
 
   private async loadVisibleTicket(user: AuthUser, id: number) {

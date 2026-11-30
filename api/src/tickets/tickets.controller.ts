@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
@@ -56,7 +58,6 @@ export class TicketsController {
     @Body() dto: UpdateTicketStatusDto,
   ) {
     return this.tickets.changeStatus(user, id, dto);
-    
   }
 
   @Get(':id/comments')
@@ -93,6 +94,16 @@ export class TicketsController {
   ): Promise<StreamableFile> {
     const photo = await this.tickets.openPhoto(user, id, photoId);
     return new StreamableFile(photo.bytes, { type: photo.contentType });
+  }
+
+  @Delete(':id/photos/:photoId')
+  @HttpCode(204)
+  async removePhoto(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('photoId', ParseIntPipe) photoId: number,
+  ) {
+    await this.tickets.removePhoto(user, id, photoId);
   }
 
   @Post(':id/comments')
