@@ -1,5 +1,7 @@
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api';
 
+export const fileHost = new URL(apiUrl).origin;
+
 const tokenKey = 'access_token';
 
 export type Role = 'REPORTER' | 'TECHNICIAN' | 'ADMIN';
@@ -45,7 +47,11 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body !== undefined && !headers.has('Content-Type')) {
+  if (
+    init.body !== undefined &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
     headers.set('Content-Type', 'application/json');
   }
   const token = getToken();
@@ -57,6 +63,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     throw new ApiError(response.status, await errorMessage(response));
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
