@@ -1864,6 +1864,242 @@ describe('Tickets', () => {
       .get(`/api/tickets/${ticket.id}/photos`)
       .expect(401);
   });
+
+  it('lets the assignee add a photo and read the same bytes back', async () => {
+    const { technician, admin, facilities, reporter, ticket } =
+      await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+
+    const firstBytes = Buffer.from('leak-photo');
+    const first = await postPhoto(app, ticket.id, technician.token, {
+      bytes: firstBytes,
+      name: 'leak.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+    expect(first.body).toEqual({
+      id: expect.any(Number),
+      fileName: 'leak.jpg',
+      createdAt: expect.any(String),
+    });
+    expect(Number.isNaN(Date.parse(first.body.createdAt))).toBe(false);
+
+    const read = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos/${first.body.id}`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(read.headers['content-type']).toMatch(/image\/jpeg/);
+    expect(Buffer.compare(read.body, firstBytes)).toBe(0);
+
+    const second = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('second-photo'),
+      name: 'after.png',
+      type: 'image/png',
+    }).expect(201);
+
+    const otherTicket = await fileTicket(app, reporter.token, facilities.id, {
+      title: 'Broken light',
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${otherTicket.body.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+    const elsewhere = await postPhoto(
+      app,
+      otherTicket.body.id,
+      technician.token,
+      {
+        bytes: Buffer.from('other-photo'),
+        name: 'other.gif',
+        type: 'image/gif',
+      },
+    ).expect(201);
+
+    const listed = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(listed.body.photos.map((photo: { id: number }) => photo.id)).toEqual([
+      first.body.id,
+      second.body.id,
+    ]);
+    expect(listed.body.photos.map((photo: { id: number }) => photo.id)).not.toContain(
+      elsewhere.body.id,
+    );
+  });
+
+  it('refuses a photo from the creator, a non-image, and a file over 5 MB', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+
+    const before = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+
+    const creator = await postPhoto(app, ticket.id, reporter.token, {
+      bytes: Buffer.from('nope'),
+      name: 'leak.jpg',
+      type: 'image/jpeg',
+    }).expect(400);
+    expect(creator.body.message).toBe('This ticket accepts no photo');
+
+    const text = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('notes'),
+      name: 'notes.txt',
+      type: 'text/plain',
+    }).expect(400);
+    expect(text.body.message).toBe('Only an image can be added');
+
+    const oversized = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.alloc(5 * 1024 * 1024 + 1),
+      name: 'big.jpg',
+      type: 'image/jpeg',
+    }).expect(400);
+    expect(oversized.body.message).toBe('A photo over 5 MB is refused');
+
+    const exact = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.alloc(5 * 1024 * 1024),
+      name: 'exact.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+    expect(exact.body.fileName).toBe('exact.jpg');
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(after.body.photos).toEqual([
+      {
+        id: exact.body.id,
+        fileName: 'exact.jpg',
+        createdAt: exact.body.createdAt,
+      },
+    ]);
+    expect(before.body.photos).toEqual([]);
+  });
+
+  it('accepts no new photo on an open, rejected, or closed ticket', async () => {
+    const { reporter, technician, admin, facilities, ticket } =
+      await filedTicket(app);
+
+    const hidden = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('hidden'),
+      name: 'hidden.jpg',
+      type: 'image/jpeg',
+    }).expect(404);
+    expect(hidden.body.message).toBe('Ticket not found');
+
+    const open = await postPhoto(app, ticket.id, reporter.token, {
+      bytes: Buffer.from('open'),
+      name: 'open.jpg',
+      type: 'image/jpeg',
+    }).expect(400);
+    expect(open.body.message).toBe('This ticket accepts no photo');
+
+    const rejectedTicket = await fileTicket(app, reporter.token, facilities.id, {
+      title: 'Broken light',
+    });
+    await app.get(PrismaService).ticket.update({
+      where: { id: rejectedTicket.body.id },
+      data: { status: TicketStatus.REJECTED },
+    });
+    const rejected = await postPhoto(app, rejectedTicket.body.id, reporter.token, {
+      bytes: Buffer.from('rejected'),
+      name: 'rejected.jpg',
+      type: 'image/jpeg',
+    }).expect(400);
+    expect(rejected.body.message).toBe('This ticket accepts no photo');
+
+    await assignAndResolve(app, ticket.id, {
+      adminToken: admin.token,
+      technicianToken: technician.token,
+      assigneeId: technician.user.id,
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ status: 'CLOSED' })
+      .expect(200);
+    const closed = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('closed'),
+      name: 'closed.jpg',
+      type: 'image/jpeg',
+    }).expect(400);
+    expect(closed.body.message).toBe('This ticket accepts no photo');
+  });
+
+  it('hides photo upload and bytes from someone who cannot see the ticket', async () => {
+    const { technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+    const created = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('leak-photo'),
+      name: 'leak.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .send({
+        name: 'Other Reporter',
+        email: 'other.reporter@example.com',
+        password: 'password',
+      })
+      .expect(201);
+    const other = await signIn(app, 'other.reporter@example.com');
+
+    const hiddenUpload = await postPhoto(app, ticket.id, other.token, {
+      bytes: Buffer.from('hidden'),
+      name: 'hidden.jpg',
+      type: 'image/jpeg',
+    }).expect(404);
+    expect(hiddenUpload.body.message).toBe('Ticket not found');
+
+    const hiddenBytes = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .expect(404);
+    expect(hiddenBytes.body.message).toBe('Ticket not found');
+
+    const missing = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos/999999`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(404);
+    expect(missing.body.message).toBe('Ticket not found');
+  });
+
+  it('refuses a photo upload and a photo read with no token', async () => {
+    const { technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+    const created = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('leak-photo'),
+      name: 'leak.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/tickets/${ticket.id}/photos`)
+      .expect(401);
+    await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos/${created.body.id}`)
+      .expect(401);
+  });
 });
 
 async function signIn(app: INestApplication, email: string) {
@@ -1977,6 +2213,21 @@ async function assignAndResolve(
     .set('Authorization', `Bearer ${actors.technicianToken}`)
     .send({ status: 'RESOLVED' })
     .expect(200);
+}
+
+function postPhoto(
+  app: INestApplication,
+  ticketId: number,
+  token: string,
+  file: { bytes: Buffer; name: string; type: string },
+) {
+  return request(app.getHttpServer())
+    .post(`/api/tickets/${ticketId}/photos`)
+    .set('Authorization', `Bearer ${token}`)
+    .attach('photo', file.bytes, {
+      filename: file.name,
+      contentType: file.type,
+    });
 }
 
 function fileTicket(
