@@ -19,6 +19,8 @@ coverage/
 # generated Prisma client
 api/src/generated/
 
+api/uploads/
+
 # logs
 *.log
 npm-debug.log*

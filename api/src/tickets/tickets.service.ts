@@ -12,6 +12,13 @@ import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { TicketListQuery } from './dto/list-tickets.query.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { canComment } from './comment-access.js';
+import { canAdd, canRemove } from './photo-access.js';
+import {
+  publicPhotoPath,
+  removePublicPhoto,
+  writePublicPhoto,
+  type PhotoExtension,
+} from './photo-files.js';
 import {
   nextAction,
   transitionStatus,
@@ -55,6 +62,25 @@ type PublicComment = {
 type CommentThread = {
   comments: PublicComment[];
   canComment: boolean;
+};
+
+type PublicPhoto = {
+  id: number;
+  fileName: string;
+  url: string;
+  createdAt: string;
+};
+
+type PhotoList = {
+  photos: PublicPhoto[];
+  canAdd: boolean;
+  canRemove: boolean;
+};
+
+type PhotoUpload = {
+  bytes: Buffer;
+  extension: PhotoExtension;
+  fileName: string;
 };
 
 type StoredTicket = {
@@ -322,6 +348,121 @@ export class TicketsService {
       createdAt: comment.createdAt.toISOString(),
       author: comment.author,
     };
+  }
+
+  async photos(user: AuthUser, id: number): Promise<PhotoList> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        reporter: { select: person },
+        assignee: { select: person },
+        attachments: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            fileName: true,
+            url: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    return {
+      photos: ticket.attachments.map((photo) => ({
+        id: photo.id,
+        fileName: photo.fileName,
+        url: photo.url,
+        createdAt: photo.createdAt.toISOString(),
+      })),
+      canAdd: canAdd(
+        { status: ticket.status, assigneeId: ticket.assignee?.id ?? null },
+        user,
+      ),
+      canRemove: canRemove(user),
+    };
+  }
+
+  async addPhoto(
+    user: AuthUser,
+    id: number,
+    upload: PhotoUpload,
+  ): Promise<PublicPhoto> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        reporter: { select: person },
+        assignee: { select: person },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (
+      !canAdd(
+        { status: ticket.status, assigneeId: ticket.assignee?.id ?? null },
+        user,
+      )
+    ) {
+      throw new BadRequestException('This ticket accepts no new photo');
+    }
+
+    const stored = publicPhotoPath(upload.extension);
+    const photo = await this.prisma.attachment.create({
+      data: {
+        url: stored.url,
+        fileName: upload.fileName,
+        ticketId: id,
+      },
+      select: {
+        id: true,
+        fileName: true,
+        url: true,
+        createdAt: true,
+      },
+    });
+    try {
+      await writePublicPhoto(stored.name, upload.bytes);
+    } catch (error) {
+      await this.prisma.attachment.delete({ where: { id: photo.id } });
+      throw error;
+    }
+
+    return {
+      id: photo.id,
+      fileName: photo.fileName,
+      url: photo.url,
+      createdAt: photo.createdAt.toISOString(),
+    };
+  }
+
+  async removePhoto(user: AuthUser, attachmentId: number): Promise<void> {
+    const attachment = await this.prisma.attachment.findUnique({
+      where: { id: attachmentId },
+      select: {
+        url: true,
+        ticket: {
+          select: {
+            reporter: { select: person },
+            assignee: { select: person },
+          },
+        },
+      },
+    });
+    if (!attachment || !canSee(user, attachment.ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (!canRemove(user)) {
+      throw new BadRequestException('Only an admin can remove a photo');
+    }
+
+    await this.prisma.attachment.delete({ where: { id: attachmentId } });
+    await removePublicPhoto(attachment.url);
   }
 
   async findOne(user: AuthUser, id: number) {
