@@ -56,6 +56,11 @@ export class TicketsController {
     return this.tickets.comments(user, id);
   }
 
+  @Get(':id/photos')
+  photos(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.tickets.photos(user, id);
+  }
+
   @Post(':id/comments')
   addComment(
     @CurrentUser() user: AuthUser,

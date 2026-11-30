@@ -12,6 +12,7 @@ import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { TicketListQuery } from './dto/list-tickets.query.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { canComment } from './comment-access.js';
+import { canAdd, canRemove } from './photo-access.js';
 import {
   nextAction,
   transitionStatus,
@@ -55,6 +56,18 @@ type PublicComment = {
 type CommentThread = {
   comments: PublicComment[];
   canComment: boolean;
+};
+
+type PublicPhoto = {
+  id: number;
+  fileName: string;
+  createdAt: string;
+};
+
+type PhotoList = {
+  photos: PublicPhoto[];
+  canAdd: boolean;
+  canRemove: boolean;
 };
 
 type StoredTicket = {
@@ -321,6 +334,40 @@ export class TicketsService {
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
       author: comment.author,
+    };
+  }
+
+  async photos(user: AuthUser, id: number): Promise<PhotoList> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        reporter: { select: person },
+        assignee: { select: person },
+        attachments: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true, fileName: true, createdAt: true },
+        },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    return {
+      photos: ticket.attachments.map((photo) => ({
+        id: photo.id,
+        fileName: photo.fileName,
+        createdAt: photo.createdAt.toISOString(),
+      })),
+      canAdd: canAdd(
+        {
+          status: ticket.status,
+          assigneeId: ticket.assignee?.id ?? null,
+        },
+        user,
+      ),
+      canRemove: canRemove(user),
     };
   }
 
