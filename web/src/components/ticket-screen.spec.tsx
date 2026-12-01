@@ -38,7 +38,7 @@ type Comment = {
 
 type Status = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'move';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'reassign' | 'move';
 
 type Ticket = {
   id: number;
@@ -202,6 +202,8 @@ type CorrectionBody = {
   priority?: string;
 };
 
+type AssignBody = { assigneeId: number };
+
 const requested: { path: string; authorization: string | null }[] = [];
 
 function serve(options: {
@@ -214,6 +216,8 @@ function serve(options: {
   onMove?: (ticketId: string, body: MoveBody) => Response;
   onUsers?: (path: string) => Response;
   onCorrect?: (ticketId: string, body: CorrectionBody) => Response;
+  onAssign?: (ticketId: string, body: AssignBody) => Response;
+  users?: { id: number; name: string }[];
   onPhoto?: (ticketId: string, file: File) => Response;
   onRemovePhoto?: (ticketId: string, photoId: string) => Response;
 }) {
@@ -238,7 +242,16 @@ function serve(options: {
         ]);
       }
       if (path.startsWith('/users') && method === 'GET') {
-        return options.onUsers ? options.onUsers(path) : json([]);
+        if (options.onUsers) return options.onUsers(path);
+        return json(options.users ?? []);
+      }
+
+      const assignMatch = path.match(/^\/tickets\/([^/]+)\/assign$/);
+      if (assignMatch && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as AssignBody;
+        return options.onAssign
+          ? options.onAssign(assignMatch[1], body)
+          : json({ message: 'That ticket cannot be given to someone else' }, 400);
       }
 
       const ticketMatch = path.match(/^\/tickets\/([^/]+)$/);
@@ -690,6 +703,135 @@ describe('TicketScreen photos and next action', () => {
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
     expect(localStorage.getItem('access_token')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Leaking valve' })).not.toBeInTheDocument();
+  });
+});
+
+const sam: Person = { id: 4, name: 'Sam Facilities' };
+
+describe('TicketScreen reassignment', () => {
+  function assignedTicket(overrides: Partial<Ticket> = {}) {
+    return ticket(12, 'Leaking valve', {
+      status: 'ASSIGNED',
+      assignee: taylor,
+      nextAction: [{ action: 'reassign', status: 'ASSIGNED' }],
+      ...overrides,
+    });
+  }
+
+  it('lets an admin give a resolved ticket to another technician in the department', async () => {
+    const resolved = ticket(12, 'Leaking valve', {
+      status: 'RESOLVED',
+      assignee: taylor,
+      nextAction: [
+        { action: 'close', status: 'CLOSED' },
+        { action: 'reopen', status: 'IN_PROGRESS' },
+        { action: 'reassign', status: 'ASSIGNED' },
+      ],
+    });
+    let sent: AssignBody | undefined;
+    serve({
+      user: admin,
+      users: [taylor, sam],
+      tickets: { '12': resolved },
+      threads: { '12': { comments: [], canComment: false } },
+      onAssign: (_ticketId, body) => {
+        sent = body;
+        return json(
+          ticket(12, 'Leaking valve', {
+            status: 'ASSIGNED',
+            assignee: sam,
+            nextAction: [{ action: 'reassign', status: 'ASSIGNED' }],
+            history: [
+              ...resolved.history,
+              {
+                id: 2,
+                fromStatus: 'RESOLVED',
+                toStatus: 'ASSIGNED',
+                note: 'Taylor Technician to Sam Facilities',
+                createdAt: '2026-03-15T08:00:00.000Z',
+                changedBy: { id: admin.id, name: admin.name },
+              },
+            ],
+          }),
+        );
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeEnabled();
+    const select = screen.getByRole('combobox', { name: 'Another technician' });
+    expect(within(select).getByRole('option', { name: 'Sam Facilities' })).toBeInTheDocument();
+    expect(within(select).queryByRole('option', { name: 'Taylor Technician' })).not.toBeInTheDocument();
+    expect(request('/users?role=TECHNICIAN&departmentId=1')?.authorization).toBe('Bearer token');
+
+    await user.selectOptions(select, '4');
+    await user.click(screen.getByRole('button', { name: 'Give to another technician' }));
+
+    expect(await screen.findByText('Assigned')).toBeInTheDocument();
+    expect(screen.getByText('Taylor Technician to Sam Facilities')).toBeInTheDocument();
+    expect(screen.getByText('Resolved to Assigned')).toBeInTheDocument();
+    expect(screen.getByText('Sam Facilities')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('combobox', { name: 'Another technician' })).queryByRole('option', { name: 'Sam Facilities' })).not.toBeInTheDocument();
+    expect(sent).toEqual({ assigneeId: 4 });
+  });
+
+  it('hides the control when the ticket offers no reassignment', async () => {
+    serve({
+      user: admin,
+      users: [taylor, sam],
+      tickets: { '12': resolvedTicket() },
+      threads: { '12': { comments: [], canComment: false } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Another technician' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Give to another technician' })).not.toBeInTheDocument();
+  });
+
+  it('says when the department has no other technician', async () => {
+    serve({
+      user: admin,
+      users: [taylor],
+      tickets: { '12': assignedTicket() },
+      threads: { '12': { comments: [], canComment: true } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByText('No other technician in this department.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Give to another technician' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Another technician' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the choice and shows the refusal', async () => {
+    serve({
+      user: admin,
+      users: [taylor, sam],
+      tickets: { '12': assignedTicket() },
+      threads: { '12': { comments: [], canComment: true } },
+      onAssign: () =>
+        json({ message: "Assignee must be a technician in the ticket's department" }, 400),
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    const select = await screen.findByRole('combobox', { name: 'Another technician' });
+    await user.selectOptions(select, '4');
+    await user.click(screen.getByRole('button', { name: 'Give to another technician' }));
+
+    expect(
+      await screen.findByText("Assignee must be a technician in the ticket's department"),
+    ).toBeInTheDocument();
+    expect(select).toHaveValue('4');
+    expect(screen.getByText('Taylor Technician')).toBeInTheDocument();
+    expect(screen.getByText('Assigned')).toBeInTheDocument();
   });
 });
 

@@ -18,9 +18,12 @@ Portfolio project. Monorepo: `api/` (NestJS + Prisma + PostgreSQL) and `web/` (N
 OPEN        -> ASSIGNED     (admin, via assign endpoint)
 OPEN        -> REJECTED     (admin)
 ASSIGNED    -> IN_PROGRESS  (assigned technician)
+ASSIGNED    -> ASSIGNED     (admin gives it to another technician in the department)
 IN_PROGRESS -> RESOLVED     (assigned technician; sets resolvedAt)
+IN_PROGRESS -> ASSIGNED     (admin gives it to another technician in the department)
 RESOLVED    -> CLOSED       (reporter or admin)
 RESOLVED    -> IN_PROGRESS  (reporter or admin; reopen, clears resolvedAt)
+RESOLVED    -> ASSIGNED     (admin gives it to another technician in the department; clears resolvedAt)
 ```
 
 Rules:
