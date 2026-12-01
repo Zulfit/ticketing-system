@@ -35,6 +35,7 @@ const ticketSelect = {
   location: true,
   priority: true,
   status: true,
+  resolvedAt: true,
   assignee: { select: person },
   department: { select: { id: true, name: true } },
   reporter: { select: person },
@@ -84,6 +85,7 @@ type StoredTicket = {
   location: string;
   priority: string;
   status: TicketStatus;
+  resolvedAt: Date | null;
   assignee: Person | null;
   department: { id: number; name: string };
   reporter: Person;
@@ -185,7 +187,7 @@ export class TicketsService {
     if (!ticket || !canSee(user, ticket)) {
       throw new NotFoundException('Ticket not found');
     }
-    const toStatus = transitionStatus(
+    const change = transitionStatus(
       {
         status: ticket.status,
         assigneeId: ticket.assignee?.id ?? null,
@@ -198,7 +200,12 @@ export class TicketsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.ticket.updateMany({
         where: { id, status: ticket.status },
-        data: { status: toStatus },
+        data: {
+          status: change.status,
+          ...(change.resolvedAt !== undefined
+            ? { resolvedAt: change.resolvedAt }
+            : {}),
+        },
       });
       if (changed.count !== 1) {
         throw new BadRequestException('That status change is not allowed');
@@ -207,7 +214,7 @@ export class TicketsService {
         data: {
           ticketId: id,
           fromStatus: ticket.status,
-          toStatus,
+          toStatus: change.status,
           note: dto.note,
           changedById: user.userId,
         },

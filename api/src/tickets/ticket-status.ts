@@ -13,37 +13,62 @@ export type TicketTransition = {
 };
 
 export type NextAction = {
-  action: 'start' | 'resolve' | 'close';
+  action: 'start' | 'resolve' | 'close' | 'reopen';
   status: TicketStatus;
+};
+
+export type StatusChange = {
+  status: TicketStatus;
+  resolvedAt?: Date | null;
 };
 
 type Step = {
   to: TicketStatus;
   action: NextAction['action'];
   refusal: string;
+  resolvedAt?: 'set' | 'clear';
   allowed: (ticket: TicketTransition, actor: TicketActor) => boolean;
 };
 
-const steps: Partial<Record<TicketStatus, Step>> = {
-  [TicketStatus.ASSIGNED]: {
-    to: TicketStatus.IN_PROGRESS,
-    action: 'start',
-    refusal: 'Only the assignee can move this ticket',
-    allowed: (ticket, actor) => ticket.assigneeId === actor.userId,
-  },
-  [TicketStatus.IN_PROGRESS]: {
-    to: TicketStatus.RESOLVED,
-    action: 'resolve',
-    refusal: 'Only the assignee can move this ticket',
-    allowed: (ticket, actor) => ticket.assigneeId === actor.userId,
-  },
-  [TicketStatus.RESOLVED]: {
-    to: TicketStatus.CLOSED,
-    action: 'close',
-    refusal: 'Only the creator or an admin can close this ticket',
-    allowed: (ticket, actor) =>
-      actor.role === Role.ADMIN || ticket.creatorId === actor.userId,
-  },
+const assigneeOnly = (ticket: TicketTransition, actor: TicketActor) =>
+  ticket.assigneeId === actor.userId;
+
+const creatorOrAdmin = (ticket: TicketTransition, actor: TicketActor) =>
+  actor.role === Role.ADMIN || ticket.creatorId === actor.userId;
+
+const steps: Partial<Record<TicketStatus, readonly Step[]>> = {
+  [TicketStatus.ASSIGNED]: [
+    {
+      to: TicketStatus.IN_PROGRESS,
+      action: 'start',
+      refusal: 'Only the assignee can move this ticket',
+      allowed: assigneeOnly,
+    },
+  ],
+  [TicketStatus.IN_PROGRESS]: [
+    {
+      to: TicketStatus.RESOLVED,
+      action: 'resolve',
+      refusal: 'Only the assignee can move this ticket',
+      resolvedAt: 'set',
+      allowed: assigneeOnly,
+    },
+  ],
+  [TicketStatus.RESOLVED]: [
+    {
+      to: TicketStatus.CLOSED,
+      action: 'close',
+      refusal: 'Only the creator or an admin can close this ticket',
+      allowed: creatorOrAdmin,
+    },
+    {
+      to: TicketStatus.IN_PROGRESS,
+      action: 'reopen',
+      refusal: 'Only the creator or an admin can reopen this ticket',
+      resolvedAt: 'clear',
+      allowed: creatorOrAdmin,
+    },
+  ],
 };
 
 export function transitionToAssigned(from: TicketStatus): TicketStatus {
@@ -57,22 +82,28 @@ export function transitionStatus(
   ticket: TicketTransition,
   actor: TicketActor,
   to: TicketStatus,
-): TicketStatus {
-  const step = steps[ticket.status];
-  if (!step || step.to !== to) {
+): StatusChange {
+  const step = (steps[ticket.status] ?? []).find((option) => option.to === to);
+  if (!step) {
     throw new BadRequestException('That status change is not allowed');
   }
   if (!step.allowed(ticket, actor)) {
     throw new ForbiddenException(step.refusal);
   }
-  return to;
+  if (step.resolvedAt === 'set') {
+    return { status: to, resolvedAt: new Date() };
+  }
+  if (step.resolvedAt === 'clear') {
+    return { status: to, resolvedAt: null };
+  }
+  return { status: to };
 }
 
 export function nextAction(
   ticket: TicketTransition,
   actor: TicketActor,
-): NextAction | null {
-  const step = steps[ticket.status];
-  if (!step || !step.allowed(ticket, actor)) return null;
-  return { action: step.action, status: step.to };
+): NextAction[] {
+  return (steps[ticket.status] ?? [])
+    .filter((step) => step.allowed(ticket, actor))
+    .map((step) => ({ action: step.action, status: step.to }));
 }

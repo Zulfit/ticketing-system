@@ -86,7 +86,8 @@ describe('Tickets', () => {
       priority: 'MEDIUM',
       status: 'OPEN',
       assignee: null,
-      nextAction: null,
+      resolvedAt: null,
+      nextAction: [],
       department: { id: facilities.id, name: 'Facilities' },
       creator: { id: me.body.id, name: 'Riley Reporter' },
       history: [
@@ -412,7 +413,7 @@ describe('Tickets', () => {
       .get(`/api/tickets/${created.body.id}`)
       .set('Authorization', `Bearer ${reporterToken}`)
       .expect(200);
-    expect(assigned.body.nextAction).toBeNull();
+    expect(assigned.body.nextAction).toEqual([]);
     expect(seenByCreator.body).toEqual(assigned.body);
 
     const seenByAssignee = await request(app.getHttpServer())
@@ -421,7 +422,7 @@ describe('Tickets', () => {
       .expect(200);
     expect(seenByAssignee.body).toEqual({
       ...assigned.body,
-      nextAction: { action: 'start', status: 'IN_PROGRESS' },
+      nextAction: [{ action: 'start', status: 'IN_PROGRESS' }],
     });
   });
 
@@ -942,10 +943,9 @@ describe('Tickets', () => {
       .expect(200);
 
     expect(started.body.status).toBe('IN_PROGRESS');
-    expect(started.body.nextAction).toEqual({
-      action: 'resolve',
-      status: 'RESOLVED',
-    });
+    expect(started.body.nextAction).toEqual([
+      { action: 'resolve', status: 'RESOLVED' },
+    ]);
     expect(started.body.history.at(-1)).toEqual({
       id: expect.any(Number),
       fromStatus: 'ASSIGNED',
@@ -979,14 +979,26 @@ describe('Tickets', () => {
       .send({ status: 'IN_PROGRESS' })
       .expect(200);
 
+    const working = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(working.body.resolvedAt).toBeNull();
+
+    const beforeResolve = Date.now();
     const resolved = await request(app.getHttpServer())
       .patch(`/api/tickets/${ticket.id}/status`)
       .set('Authorization', `Bearer ${technician.token}`)
       .send({ status: 'RESOLVED', note: 'Replaced the washer' })
       .expect(200);
+    const afterResolve = Date.now();
 
     expect(resolved.body.status).toBe('RESOLVED');
-    expect(resolved.body.nextAction).toBeNull();
+    expect(resolved.body.nextAction).toEqual([]);
+    const resolvedAt = Date.parse(resolved.body.resolvedAt);
+    expect(Number.isNaN(resolvedAt)).toBe(false);
+    expect(resolvedAt).toBeGreaterThanOrEqual(beforeResolve);
+    expect(resolvedAt).toBeLessThanOrEqual(afterResolve);
     expect(resolved.body.history.at(-1)).toEqual({
       id: expect.any(Number),
       fromStatus: 'IN_PROGRESS',
@@ -1000,10 +1012,11 @@ describe('Tickets', () => {
       .get(`/api/tickets/${ticket.id}`)
       .set('Authorization', `Bearer ${reporter.token}`)
       .expect(200);
-    expect(seenByCreator.body.nextAction).toEqual({
-      action: 'close',
-      status: 'CLOSED',
-    });
+    expect(seenByCreator.body.nextAction).toEqual([
+      { action: 'close', status: 'CLOSED' },
+      { action: 'reopen', status: 'IN_PROGRESS' },
+    ]);
+    expect(seenByCreator.body.resolvedAt).toBe(resolved.body.resolvedAt);
   });
 
   it('lets the creator close a resolved ticket', async () => {
@@ -1014,6 +1027,11 @@ describe('Tickets', () => {
       assigneeId: technician.user.id,
     });
 
+    const resolved = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+
     const closed = await request(app.getHttpServer())
       .patch(`/api/tickets/${ticket.id}/status`)
       .set('Authorization', `Bearer ${reporter.token}`)
@@ -1021,7 +1039,8 @@ describe('Tickets', () => {
       .expect(200);
 
     expect(closed.body.status).toBe('CLOSED');
-    expect(closed.body.nextAction).toBeNull();
+    expect(closed.body.nextAction).toEqual([]);
+    expect(closed.body.resolvedAt).toBe(resolved.body.resolvedAt);
     expect(closed.body.history.at(-1)).toEqual({
       id: expect.any(Number),
       fromStatus: 'RESOLVED',
@@ -1155,6 +1174,338 @@ describe('Tickets', () => {
     expect(stillResolved.body.history).toHaveLength(4);
   });
 
+  it('lets the creator reopen a resolved ticket and clear the resolution', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    await assignAndResolve(app, ticket.id, {
+      adminToken: admin.token,
+      technicianToken: technician.token,
+      assigneeId: technician.user.id,
+    });
+
+    const resolved = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(resolved.body.resolvedAt).toEqual(expect.any(String));
+
+    const reopened = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ status: 'IN_PROGRESS', note: 'The tap is dripping again' })
+      .expect(200);
+
+    expect(reopened.body.status).toBe('IN_PROGRESS');
+    expect(reopened.body.resolvedAt).toBeNull();
+    expect(reopened.body.assignee).toEqual({
+      id: technician.user.id,
+      name: 'Taylor Technician',
+    });
+    expect(reopened.body.nextAction).toEqual([]);
+    expect(reopened.body.history.at(-1)).toEqual({
+      id: expect.any(Number),
+      fromStatus: 'RESOLVED',
+      toStatus: 'IN_PROGRESS',
+      note: 'The tap is dripping again',
+      createdAt: expect.any(String),
+      changedBy: { id: reporter.user.id, name: 'Riley Reporter' },
+    });
+
+    const seenByAssignee = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(seenByAssignee.body.status).toBe('IN_PROGRESS');
+    expect(seenByAssignee.body.resolvedAt).toBeNull();
+    expect(seenByAssignee.body.assignee).toEqual(reopened.body.assignee);
+    expect(seenByAssignee.body.nextAction).toEqual([
+      { action: 'resolve', status: 'RESOLVED' },
+    ]);
+
+    const beforeLatest = Date.now();
+    const again = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .send({ status: 'RESOLVED', note: 'Tightened the washer' })
+      .expect(200);
+    const afterLatest = Date.now();
+
+    expect(again.body.status).toBe('RESOLVED');
+    const latest = Date.parse(again.body.resolvedAt);
+    expect(Number.isNaN(latest)).toBe(false);
+    expect(latest).toBeGreaterThanOrEqual(beforeLatest);
+    expect(latest).toBeLessThanOrEqual(afterLatest);
+    expect(latest).toBeGreaterThanOrEqual(Date.parse(resolved.body.resolvedAt));
+    expect(again.body.assignee).toEqual(reopened.body.assignee);
+    expect(again.body.history.at(-1)).toMatchObject({
+      fromStatus: 'IN_PROGRESS',
+      toStatus: 'RESOLVED',
+      note: 'Tightened the washer',
+      changedBy: { id: technician.user.id, name: 'Taylor Technician' },
+    });
+  });
+
+  it('lets an admin reopen a resolved ticket', async () => {
+    const { technician, admin, ticket } = await filedTicket(app);
+    await assignAndResolve(app, ticket.id, {
+      adminToken: admin.token,
+      technicianToken: technician.token,
+      assigneeId: technician.user.id,
+    });
+
+    const resolved = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(resolved.body.nextAction).toEqual([
+      { action: 'close', status: 'CLOSED' },
+      { action: 'reopen', status: 'IN_PROGRESS' },
+    ]);
+
+    const reopened = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'IN_PROGRESS' })
+      .expect(200);
+
+    expect(reopened.body.status).toBe('IN_PROGRESS');
+    expect(reopened.body.resolvedAt).toBeNull();
+    expect(reopened.body.assignee).toEqual({
+      id: technician.user.id,
+      name: 'Taylor Technician',
+    });
+    expect(reopened.body.history.at(-1)).toMatchObject({
+      fromStatus: 'RESOLVED',
+      toStatus: 'IN_PROGRESS',
+      note: null,
+      changedBy: { id: admin.user.id, name: 'Avery Admin' },
+    });
+  });
+
+  it('refuses anyone except the creator or an admin from reopening a resolved ticket', async () => {
+    const { reporter, technician, admin, ticket, facilities } =
+      await filedTicket(app);
+    await assignAndResolve(app, ticket.id, {
+      adminToken: admin.token,
+      technicianToken: technician.token,
+      assigneeId: technician.user.id,
+    });
+
+    const resolved = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(resolved.body.nextAction).toEqual([]);
+
+    await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .send({
+        name: 'Other Reporter',
+        email: 'other.reporter@example.com',
+        password: 'password',
+      })
+      .expect(201);
+    const other = await signIn(app, 'other.reporter@example.com');
+
+    const prisma = app.get(PrismaService);
+    await prisma.user.create({
+      data: {
+        name: 'Sam Facilities',
+        email: 'sam.facilities@example.com',
+        password: await hash('password', 10),
+        role: Role.TECHNICIAN,
+        departmentId: facilities.id,
+      },
+    });
+    const colleague = await signIn(app, 'sam.facilities@example.com');
+
+    const refused = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .send({ status: 'IN_PROGRESS' })
+      .expect(403);
+    expect(refused.body.message).toBe(
+      'Only the creator or an admin can reopen this ticket',
+    );
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({ status: 'IN_PROGRESS' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${colleague.token}`)
+      .send({ status: 'IN_PROGRESS' })
+      .expect(404);
+
+    const stillResolved = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(stillResolved.body.status).toBe('RESOLVED');
+    expect(stillResolved.body.resolvedAt).toBe(resolved.body.resolvedAt);
+    expect(stillResolved.body.assignee).toEqual({
+      id: technician.user.id,
+      name: 'Taylor Technician',
+    });
+    expect(stillResolved.body.history).toHaveLength(4);
+  });
+
+  it('refuses to reopen a closed ticket', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    await assignAndResolve(app, ticket.id, {
+      adminToken: admin.token,
+      technicianToken: technician.token,
+      assigneeId: technician.user.id,
+    });
+    const closed = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ status: 'CLOSED' })
+      .expect(200);
+
+    for (const token of [reporter.token, technician.token, admin.token]) {
+      await request(app.getHttpServer())
+        .patch(`/api/tickets/${ticket.id}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: 'IN_PROGRESS' })
+        .expect(400);
+    }
+
+    const stillClosed = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(stillClosed.body.status).toBe('CLOSED');
+    expect(stillClosed.body.resolvedAt).toBe(closed.body.resolvedAt);
+    expect(stillClosed.body.nextAction).toEqual([]);
+    expect(stillClosed.body.history).toHaveLength(5);
+  });
+
+  it('does not send a rejected ticket back to open or to in progress', async () => {
+    const { reporter, admin, ticket } = await filedTicket(app);
+    await app.get(PrismaService).ticket.update({
+      where: { id: ticket.id },
+      data: { status: TicketStatus.REJECTED },
+    });
+
+    for (const token of [reporter.token, admin.token]) {
+      for (const status of ['OPEN', 'IN_PROGRESS']) {
+        await request(app.getHttpServer())
+          .patch(`/api/tickets/${ticket.id}/status`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ status })
+          .expect(400);
+      }
+    }
+
+    const stillRejected = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(stillRejected.body.status).toBe('REJECTED');
+    expect(stillRejected.body.resolvedAt).toBeNull();
+    expect(stillRejected.body.nextAction).toEqual([]);
+    expect(stillRejected.body.history).toHaveLength(1);
+  });
+
+  it('keeps comments and photos when a resolved ticket is reopened', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .send({ status: 'IN_PROGRESS' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/api/tickets/${ticket.id}/comments`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ body: 'Still dripping' })
+      .expect(201);
+    const photo = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('leak-photo'),
+      name: 'leak.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .send({ status: 'RESOLVED' })
+      .expect(200);
+
+    const blocked = await request(app.getHttpServer())
+      .post(`/api/tickets/${ticket.id}/comments`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ body: 'Too late' })
+      .expect(400);
+    expect(blocked.body.message).toBe('This ticket accepts no new comment');
+
+    const resolvedPhotos = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(resolvedPhotos.body.canAdd).toBe(true);
+    expect(resolvedPhotos.body.photos.map((item: { id: number }) => item.id)).toEqual([
+      photo.body.id,
+    ]);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/status`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ status: 'IN_PROGRESS' })
+      .expect(200);
+
+    const added = await request(app.getHttpServer())
+      .post(`/api/tickets/${ticket.id}/comments`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ body: 'Look again' })
+      .expect(201);
+
+    const thread = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/comments`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(thread.body.canComment).toBe(true);
+    expect(thread.body.comments.map((comment: { body: string }) => comment.body)).toEqual([
+      'Still dripping',
+      added.body.body,
+    ]);
+
+    const creatorPhotos = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(creatorPhotos.body.canAdd).toBe(false);
+
+    const assigneePhotos = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(assigneePhotos.body.canAdd).toBe(true);
+    expect(assigneePhotos.body.photos.map((item: { id: number }) => item.id)).toEqual([
+      photo.body.id,
+    ]);
+
+    const another = await postPhoto(app, ticket.id, technician.token, {
+      bytes: Buffer.from('second-photo'),
+      name: 'again.png',
+      type: 'image/png',
+    }).expect(201);
+    const after = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(after.body.photos.map((item: { id: number }) => item.id)).toEqual([
+      photo.body.id,
+      another.body.id,
+    ]);
+  });
+
   it('refuses a status change that is not the next step', async () => {
     const { reporter, technician, admin, ticket } = await filedTicket(app);
 
@@ -1193,7 +1544,7 @@ describe('Tickets', () => {
       .send({ status: 'IN_PROGRESS' })
       .expect(200);
 
-    for (const status of ['CLOSED', 'ASSIGNED', 'OPEN']) {
+    for (const status of ['IN_PROGRESS', 'CLOSED', 'ASSIGNED', 'OPEN']) {
       await request(app.getHttpServer())
         .patch(`/api/tickets/${ticket.id}/status`)
         .set('Authorization', `Bearer ${technician.token}`)
@@ -1207,7 +1558,7 @@ describe('Tickets', () => {
       .send({ status: 'RESOLVED' })
       .expect(200);
 
-    for (const status of ['IN_PROGRESS', 'ASSIGNED', 'OPEN']) {
+    for (const status of ['ASSIGNED', 'OPEN', 'REJECTED']) {
       await request(app.getHttpServer())
         .patch(`/api/tickets/${ticket.id}/status`)
         .set('Authorization', `Bearer ${admin.token}`)
