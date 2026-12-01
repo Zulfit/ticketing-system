@@ -18,7 +18,7 @@ type TicketStatusName =
   | 'CLOSED'
   | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'reject' | 'return';
 
 type Ticket = {
   id: number;
@@ -107,6 +107,8 @@ const actionLabels: Record<TicketAction, { label: string; pendingLabel: string }
   resolve: { label: 'Mark resolved', pendingLabel: 'Resolving…' },
   close: { label: 'Close', pendingLabel: 'Closing…' },
   reopen: { label: 'Reopen', pendingLabel: 'Reopening…' },
+  reject: { label: 'Reject', pendingLabel: 'Rejecting…' },
+  return: { label: 'Return to open', pendingLabel: 'Returning…' },
 };
 
 export function TicketScreen({ id }: { id: string }) {
@@ -281,6 +283,38 @@ export function TicketScreen({ id }: { id: string }) {
       });
       setTicket(updated);
       setNote('');
+      if (updated.editable.department && departments.length === 0) {
+        try {
+          const list = await api<Department[]>('/departments');
+          setDepartments(list);
+        } catch (caught) {
+          if (caught instanceof ApiError && caught.status === 401) {
+            clearToken();
+            router.replace('/');
+            return;
+          }
+          setCorrectError(
+            caught instanceof Error ? caught.message : 'Could not load the departments',
+          );
+        }
+      }
+      if (user?.role === 'ADMIN' && updated.status === 'OPEN' && technicians.length === 0) {
+        try {
+          const people = await api<Technician[]>(
+            `/users?role=TECHNICIAN&departmentId=${updated.department.id}`,
+          );
+          setTechnicians(people);
+        } catch (caught) {
+          if (caught instanceof ApiError && caught.status === 401) {
+            clearToken();
+            router.replace('/');
+            return;
+          }
+          setAssignError(
+            caught instanceof Error ? caught.message : 'Could not load the technicians',
+          );
+        }
+      }
       try {
         const loadedThread = await api<CommentThread>(`/tickets/${ticket.id}/comments`);
         setThread(loadedThread);

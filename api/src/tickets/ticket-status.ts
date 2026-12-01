@@ -13,7 +13,7 @@ export type TicketTransition = {
 };
 
 export type NextAction = {
-  action: 'start' | 'resolve' | 'close' | 'reopen';
+  action: 'start' | 'resolve' | 'close' | 'reopen' | 'reject' | 'return';
   status: TicketStatus;
 };
 
@@ -36,7 +36,18 @@ const assigneeOnly = (ticket: TicketTransition, actor: TicketActor) =>
 const creatorOrAdmin = (ticket: TicketTransition, actor: TicketActor) =>
   actor.role === Role.ADMIN || ticket.creatorId === actor.userId;
 
+const adminOnly = (_ticket: TicketTransition, actor: TicketActor) =>
+  actor.role === Role.ADMIN;
+
 const steps: Partial<Record<TicketStatus, readonly Step[]>> = {
+  [TicketStatus.OPEN]: [
+    {
+      to: TicketStatus.REJECTED,
+      action: 'reject',
+      refusal: 'Only an admin can reject this ticket',
+      allowed: adminOnly,
+    },
+  ],
   [TicketStatus.ASSIGNED]: [
     {
       to: TicketStatus.IN_PROGRESS,
@@ -66,6 +77,14 @@ const steps: Partial<Record<TicketStatus, readonly Step[]>> = {
       action: 'reopen',
       refusal: 'Only the creator or an admin can reopen this ticket',
       resolvedAt: 'clear',
+      allowed: creatorOrAdmin,
+    },
+  ],
+  [TicketStatus.REJECTED]: [
+    {
+      to: TicketStatus.OPEN,
+      action: 'return',
+      refusal: 'Only the creator or an admin can send this ticket back to open',
       allowed: creatorOrAdmin,
     },
   ],

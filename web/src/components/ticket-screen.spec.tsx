@@ -38,7 +38,7 @@ type Comment = {
 
 type Status = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'reject' | 'return';
 
 type Ticket = {
   id: number;
@@ -647,6 +647,123 @@ describe('TicketScreen photos and next action', () => {
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Note (optional)' })).not.toBeInTheDocument();
     expect(posted).toEqual([{ status: 'IN_PROGRESS', note: 'Still wet' }]);
+  });
+
+  it('lets an admin reject an open ticket', async () => {
+    const open = ticket(12, 'Leaking valve', {
+      nextAction: [{ action: 'reject', status: 'REJECTED' }],
+    });
+    const posted: StatusBody[] = [];
+    serve({
+      user: admin,
+      tickets: { '12': open },
+      threads: { '12': { comments: [], canComment: true } },
+      onStatus: (_ticketId, body) => {
+        posted.push(body);
+        return json(
+          ticket(12, 'Leaking valve', {
+            status: 'REJECTED',
+            nextAction: [{ action: 'return', status: 'OPEN' }],
+            history: [
+              ...open.history,
+              {
+                id: 2,
+                fromStatus: 'OPEN',
+                toStatus: 'REJECTED',
+                note: 'Not maintenance',
+                createdAt: '2026-03-15T10:00:00.000Z',
+                changedBy: { id: admin.id, name: admin.name },
+              },
+            ],
+          }),
+        );
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('button', { name: 'Reject' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Return to open' })).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Note (optional)' }), '  Not maintenance  ');
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+
+    expect(await screen.findByText('Rejected')).toBeInTheDocument();
+    expect(screen.getByText('Open to Rejected')).toBeInTheDocument();
+    expect(screen.getByText('Not maintenance')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Return to open' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(posted).toEqual([{ status: 'REJECTED', note: 'Not maintenance' }]);
+  });
+
+  it('lets the creator send a rejected ticket back to open', async () => {
+    const rejected = ticket(12, 'Leaking valve', {
+      status: 'REJECTED',
+      nextAction: [{ action: 'return', status: 'OPEN' }],
+    });
+    const posted: StatusBody[] = [];
+    serve({
+      tickets: { '12': rejected },
+      threads: { '12': { comments: [], canComment: false } },
+      onStatus: (_ticketId, body) => {
+        posted.push(body);
+        return json(
+          ticket(12, 'Leaking valve', {
+            status: 'OPEN',
+            nextAction: [],
+            editable: {
+              title: true,
+              description: true,
+              location: true,
+              department: true,
+              priority: false,
+            },
+            history: [
+              ...rejected.history,
+              {
+                id: 2,
+                fromStatus: 'REJECTED',
+                toStatus: 'OPEN',
+                note: 'This is a real leak',
+                createdAt: '2026-03-15T11:00:00.000Z',
+                changedBy: riley,
+              },
+            ],
+          }),
+        );
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('button', { name: 'Return to open' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Note (optional)' }),
+      '  This is a real leak  ',
+    );
+    await user.click(screen.getByRole('button', { name: 'Return to open' }));
+
+    expect(await screen.findByText('Rejected to Open')).toBeInTheDocument();
+    expect(screen.getByText('This is a real leak')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Return to open' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Electrical' })).toBeInTheDocument();
+    expect(posted).toEqual([{ status: 'OPEN', note: 'This is a real leak' }]);
+  });
+
+  it('hides Reject when the open ticket offers no reject action', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [], canComment: true } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Return to open' })).not.toBeInTheDocument();
   });
 
   it('shows the ticket when the photos cannot be loaded', async () => {

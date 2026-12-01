@@ -51,15 +51,15 @@ stateDiagram-v2
 
   [*] --> Open: Reporter files the ticket
   Open --> Assigned: Admin assigns a technician in the department
+  Open --> Rejected: Admin rejects it
+  Rejected --> Open: Creator or an admin sends it back
   Assigned --> InProgress: Assignee starts the work
   InProgress --> Resolved: Assignee marks the work done
   Resolved --> Closed: Creator or an admin accepts it
   Resolved --> InProgress: Creator or an admin reopens it
 ```
 
-Assigning is only from open, and the assignee must be a technician in the ticket's department. The assignee is the only person who can start the work or mark it resolved. Marking it resolved records the resolution time. The creator or an admin can close a resolved ticket, or reopen it back to in progress with the same assignee. Reopening clears that recorded resolution. Each change writes a history row: previous status, new status, who did it, when, and an optional note. Any other change is refused. Closed has no later transition.
-
-Rejected is named in [GLOSSARY.md](GLOSSARY.md). It is still planned: [#7](https://github.com/Zulfit/ticketing-system/issues/7).
+Assigning is only from open, and the assignee must be a technician in the ticket's department. The assignee is the only person who can start the work or mark it resolved. Marking it resolved records the resolution time. The creator or an admin can close a resolved ticket, or reopen it back to in progress with the same assignee. Reopening clears that recorded resolution. An admin can reject an open ticket that is not valid work. The creator or an admin can send that rejected ticket back to open. Sending it back is not a reopen. Each change writes a history row: previous status, new status, who did it, when, and an optional note. Any other change is refused. Closed has no later transition.
 
 A new ticket starts at medium priority. The reporter does not choose the priority. The list can filter by it.
 
@@ -117,6 +117,7 @@ Shipped, from the closed issues:
 - An admin assigns a technician from the ticket's department. The ticket becomes assigned. [#4](https://github.com/Zulfit/ticketing-system/issues/4)
 - The assignee moves the ticket from assigned to in progress, then to resolved. The creator or an admin closes it. History is on the ticket. [#5](https://github.com/Zulfit/ticketing-system/issues/5)
 - The creator or an admin reopens a resolved ticket. It goes back to in progress with the same assignee, and the recorded resolution is cleared. A technician cannot reopen it, and a closed ticket stays closed. [#6](https://github.com/Zulfit/ticketing-system/issues/6)
+- An admin rejects an open ticket. The creator or an admin can send that rejected ticket back to open. A reporter cannot reject one, and a closed ticket stays closed. [#7](https://github.com/Zulfit/ticketing-system/issues/7)
 - Comments from the creator, the current assignee, or an admin while the ticket is open, assigned, or in progress. [#12](https://github.com/Zulfit/ticketing-system/issues/12)
 - Photos. The current assignee adds one while the ticket is assigned, in progress, or resolved. An admin can remove one, including after the ticket is closed. [#13](https://github.com/Zulfit/ticketing-system/issues/13)
 
@@ -124,7 +125,6 @@ Still open:
 
 | Issue | Work | When |
 |---|---|---|
-| [#7](https://github.com/Zulfit/ticketing-system/issues/7) | Reject an open ticket, and send a rejected ticket back to open | after the first version |
 | [#8](https://github.com/Zulfit/ticketing-system/issues/8) | Correct an open ticket, and let an admin set the priority | after the first version |
 | [#9](https://github.com/Zulfit/ticketing-system/issues/9) | Give the ticket to another technician in the same department | after the first version |
 | [#10](https://github.com/Zulfit/ticketing-system/issues/10) | Change a user's role | after the first version |
