@@ -8,13 +8,9 @@ const addable = new Set<TicketStatus>([
 
 export function canAdd(
   ticket: { status: TicketStatus; assigneeId: number | null },
-  actor: { userId: number; role: Role },
+  actor: { userId: number },
 ): boolean {
-  return (
-    actor.role === Role.TECHNICIAN &&
-    actor.userId === ticket.assigneeId &&
-    addable.has(ticket.status)
-  );
+  return actor.userId === ticket.assigneeId && addable.has(ticket.status);
 }
 
 export function canRemove(actor: { role: Role }): boolean {

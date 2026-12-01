@@ -1936,6 +1936,42 @@ describe('Tickets', () => {
     ).not.toContain(elsewhere.body.id);
   });
 
+  it('lets the current assignee add a photo when their role is no longer technician', async () => {
+    const { technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+
+    await app.get(PrismaService).user.update({
+      where: { id: technician.user.id },
+      data: { role: Role.REPORTER },
+    });
+    const assignee = await signIn(app, 'technician@example.com');
+
+    const created = await postPhoto(app, ticket.id, assignee.token, {
+      bytes: Buffer.from('still-the-assignee'),
+      name: 'still.jpg',
+      type: 'image/jpeg',
+    }).expect(201);
+    expect(created.body.fileName).toBe('still.jpg');
+
+    const listed = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}/photos`)
+      .set('Authorization', `Bearer ${assignee.token}`)
+      .expect(200);
+    expect(listed.body.canAdd).toBe(true);
+    expect(listed.body.canRemove).toBe(false);
+    expect(listed.body.photos).toEqual([
+      {
+        id: created.body.id,
+        fileName: 'still.jpg',
+        createdAt: created.body.createdAt,
+      },
+    ]);
+  });
+
   it('refuses a photo from the creator, a non-image, and a file over 5 MB', async () => {
     const { reporter, technician, admin, ticket } = await filedTicket(app);
     await request(app.getHttpServer())

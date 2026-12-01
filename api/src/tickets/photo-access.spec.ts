@@ -50,6 +50,23 @@ describe('canAdd', () => {
       ),
     ).toBe(false);
   });
+
+  it('is true for the current assignee even when their role is not technician', () => {
+    const ticket = {
+      status: TicketStatus.ASSIGNED,
+      assigneeId: assignee.userId,
+    };
+    const reporterAssignee: { userId: number; role: Role } = {
+      userId: assignee.userId,
+      role: Role.REPORTER,
+    };
+    const adminAssignee: { userId: number; role: Role } = {
+      userId: assignee.userId,
+      role: Role.ADMIN,
+    };
+    expect(canAdd(ticket, reporterAssignee)).toBe(true);
+    expect(canAdd(ticket, adminAssignee)).toBe(true);
+  });
 });
 
 describe('canRemove', () => {
