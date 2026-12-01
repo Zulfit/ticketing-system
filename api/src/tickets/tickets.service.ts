@@ -413,6 +413,26 @@ export class TicketsService {
     return this.toPublicTicket(updated, user);
   }
 
+  async counts(user: AuthUser) {
+    const groups = await this.prisma.ticket.groupBy({
+      by: ['status'],
+      where: visibleWhere(user),
+      _count: { _all: true },
+    });
+    const counts: Record<TicketStatus, number> = {
+      OPEN: 0,
+      ASSIGNED: 0,
+      IN_PROGRESS: 0,
+      RESOLVED: 0,
+      CLOSED: 0,
+      REJECTED: 0,
+    };
+    for (const group of groups) {
+      counts[group.status] = group._count._all;
+    }
+    return counts;
+  }
+
   async list(user: AuthUser, query: TicketListQuery) {
     const where = {
       AND: [

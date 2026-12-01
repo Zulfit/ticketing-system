@@ -48,7 +48,21 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function serve(tickets = [leak, aircond]) {
+const counts = {
+  OPEN: 1,
+  ASSIGNED: 0,
+  IN_PROGRESS: 1,
+  RESOLVED: 2,
+  CLOSED: 0,
+  REJECTED: 3,
+};
+
+function serve(tickets = [leak, aircond], options?: { delayCounts?: boolean }) {
+  const calls: string[] = [];
+  let releaseCounts: (response: Response) => void = () => undefined;
+  const countsGate = new Promise<Response>((resolve) => {
+    releaseCounts = resolve;
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -59,13 +73,22 @@ function serve(tickets = [leak, aircond]) {
             ? input.href
             : input.url;
       const path = url.slice(apiOrigin.length);
+      calls.push(path);
       const authorization = new Headers(init?.headers).get('Authorization');
       if (authorization !== 'Bearer token') return json({ message: 'Unauthorized' }, 401);
       if (path === '/departments') return json([{ id: 1, name: 'Facilities' }]);
+      if (path === '/tickets/counts') {
+        if (options?.delayCounts) return countsGate;
+        return json(counts);
+      }
       if (path.startsWith('/tickets')) return json({ tickets, total: tickets.length });
       return json({ message: `Unexpected ${path}` }, 500);
     }),
   );
+  return {
+    calls,
+    releaseCounts: () => releaseCounts(json(counts)),
+  };
 }
 
 beforeEach(() => {
@@ -141,5 +164,55 @@ describe('SessionScreen tickets', () => {
 
     expect(await screen.findByText('No tickets in this view.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'File a ticket' })).not.toBeInTheDocument();
+  });
+
+  it('filters the list from a reporter tile and clears it again', async () => {
+    const { calls } = serve();
+    const user = userEvent.setup();
+    render(<SessionScreen role="REPORTER" onUnauthorized={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: '1 Open' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '0 Assigned' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1 In progress' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2 Resolved' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3 Rejected' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '1 Open' }));
+    expect(calls.some((path) => path.includes('status=OPEN'))).toBe(true);
+    expect(screen.getByRole('button', { name: '1 Open' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: '1 Open' }));
+    expect(calls.at(-1)).not.toContain('status=');
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows a technician the work assigned to them, including zeros', async () => {
+    serve();
+    render(<SessionScreen role="TECHNICIAN" onUnauthorized={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: '0 Assigned' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1 In progress' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2 Resolved' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Rejected/ })).not.toBeInTheDocument();
+  });
+
+  it('shows an admin the tickets that need them and keeps Summary out of the tiles', async () => {
+    serve();
+    render(<SessionScreen role="ADMIN" onUnauthorized={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: '1 Open' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '0 Assigned' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Rejected/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a loading state until the counts arrive', async () => {
+    const { releaseCounts } = serve([leak], { delayCounts: true });
+    render(<SessionScreen role="REPORTER" onUnauthorized={vi.fn()} />);
+
+    expect(await screen.findByText('Loading counts…')).toBeInTheDocument();
+    releaseCounts();
+    expect(await screen.findByRole('button', { name: '1 Open' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading counts…')).not.toBeInTheDocument();
   });
 });

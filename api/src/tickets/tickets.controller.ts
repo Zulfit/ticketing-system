@@ -43,6 +43,11 @@ export class TicketsController {
     return this.tickets.list(user, query);
   }
 
+  @Get('counts')
+  counts(@CurrentUser() user: AuthUser) {
+    return this.tickets.counts(user);
+  }
+
   @Roles(Role.ADMIN)
   @Patch(':id/assign')
   assign(
