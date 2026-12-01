@@ -20,7 +20,8 @@ export type NextAction = {
     | 'reopen'
     | 'reject'
     | 'return'
-    | 'reassign';
+    | 'reassign'
+    | 'move';
   status: TicketStatus;
 };
 
@@ -51,6 +52,20 @@ const creatorOrAdmin = (ticket: TicketTransition, actor: TicketActor) =>
 
 const adminOnly = (_ticket: TicketTransition, actor: TicketActor) =>
   actor.role === Role.ADMIN;
+
+const moveToDepartment: Step = {
+  to: TicketStatus.ASSIGNED,
+  action: 'move',
+  refusal: 'Only an admin can move this ticket',
+  resolvedAt: 'clear',
+  allowed: adminOnly,
+};
+
+const moves: Partial<Record<TicketStatus, Step>> = {
+  [TicketStatus.ASSIGNED]: moveToDepartment,
+  [TicketStatus.IN_PROGRESS]: moveToDepartment,
+  [TicketStatus.RESOLVED]: moveToDepartment,
+};
 
 const giveable = new Set<TicketStatus>([
   TicketStatus.ASSIGNED,
@@ -164,6 +179,23 @@ export function transitionStatus(
   return { status: to };
 }
 
+export function transitionMove(
+  ticket: TicketTransition,
+  actor: TicketActor,
+): StatusChange {
+  const step = moves[ticket.status];
+  if (!step) {
+    throw new BadRequestException('That ticket cannot be moved');
+  }
+  if (!step.allowed(ticket, actor)) {
+    throw new ForbiddenException(step.refusal);
+  }
+  if (step.resolvedAt === 'clear') {
+    return { status: step.to, resolvedAt: null };
+  }
+  return { status: step.to };
+}
+
 export function nextAction(
   ticket: TicketTransition,
   actor: TicketActor,
@@ -173,6 +205,10 @@ export function nextAction(
     .map((step) => ({ action: step.action, status: step.to }));
   if (actor.role === Role.ADMIN && giveable.has(ticket.status)) {
     actions.push({ action: 'reassign', status: TicketStatus.ASSIGNED });
+  }
+  const move = moves[ticket.status];
+  if (move?.allowed(ticket, actor)) {
+    actions.push({ action: move.action, status: move.to });
   }
   return actions;
 }
