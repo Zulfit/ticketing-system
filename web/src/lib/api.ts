@@ -4,6 +4,22 @@ const tokenKey = 'access_token';
 
 export type Role = 'REPORTER' | 'TECHNICIAN' | 'ADMIN';
 
+export type TicketStatus =
+  | 'OPEN'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'RESOLVED'
+  | 'CLOSED'
+  | 'REJECTED';
+
+export type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+export type AdminSummary = {
+  byStatus: Record<TicketStatus, number>;
+  byPriority: Record<Priority, number>;
+  averageResolutionMs: number | null;
+};
+
 export type CurrentUser = {
   id: number;
   name: string;
