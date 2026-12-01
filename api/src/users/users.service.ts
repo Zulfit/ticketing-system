@@ -3,13 +3,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Role, TicketStatus } from '../generated/prisma/client.js';
+import {
+  Prisma,
+  PrismaClient,
+  Role,
+  TicketStatus,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ListUsersQuery } from './dto/list-users.query.js';
-import { UpdateUserDto } from './dto/update-user.dto.js';
 import {
   decideMembership,
   membershipRefusalMessage,
+  type MembershipPatch,
 } from './membership.js';
 
 const publicUser = {
@@ -19,6 +24,8 @@ const publicUser = {
   role: true,
   department: { select: { id: true, name: true } },
 } as const;
+
+type RoleChangeClient = Prisma.TransactionClient | PrismaClient;
 
 @Injectable()
 export class UsersService {
@@ -35,54 +42,68 @@ export class UsersService {
     });
   }
 
-  async update(id: number, patch: UpdateUserDto) {
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { id },
-        select: { role: true, departmentId: true },
-      });
-      if (!user) {
-        throw new NotFoundException('User not found');
-      }
-
-      const liveTickets = await tx.ticket.count({
-        where: {
-          assigneeId: id,
-          status: {
-            in: [
-              TicketStatus.ASSIGNED,
-              TicketStatus.IN_PROGRESS,
-              TicketStatus.RESOLVED,
-            ],
-          },
-        },
-      });
-      const decision = decideMembership(user, patch, liveTickets > 0);
-      if (decision.kind === 'refuse') {
-        throw new BadRequestException(
-          membershipRefusalMessage(decision.reason),
-        );
-      }
-
-      const departmentId =
-        decision.membership.role === Role.TECHNICIAN
-          ? decision.membership.departmentId
-          : null;
-      if (departmentId !== null) {
-        const department = await tx.department.findUnique({
-          where: { id: departmentId },
-          select: { id: true },
-        });
-        if (!department) {
-          throw new NotFoundException('Department not found');
-        }
-      }
-
-      return tx.user.update({
-        where: { id },
-        data: { role: decision.membership.role, departmentId },
-        select: publicUser,
-      });
-    });
+  // The admin route and deleting a department both change a role here.
+  async changeRole(
+    userId: number,
+    patch: MembershipPatch,
+    db: RoleChangeClient = this.prisma,
+  ) {
+    if (db === this.prisma) {
+      return this.prisma.$transaction((tx) =>
+        applyRoleChange(userId, patch, tx),
+      );
+    }
+    return applyRoleChange(userId, patch, db);
   }
+}
+
+async function applyRoleChange(
+  userId: number,
+  patch: MembershipPatch,
+  db: RoleChangeClient,
+) {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { role: true, departmentId: true },
+  });
+  if (!user) {
+    throw new NotFoundException('User not found');
+  }
+
+  const liveTickets = await db.ticket.count({
+    where: {
+      assigneeId: userId,
+      status: {
+        in: [
+          TicketStatus.ASSIGNED,
+          TicketStatus.IN_PROGRESS,
+          TicketStatus.RESOLVED,
+        ],
+      },
+    },
+  });
+  const decision = decideMembership(user, patch, liveTickets > 0);
+  if (decision.kind === 'refuse') {
+    throw new BadRequestException(membershipRefusalMessage(decision.reason));
+  }
+
+  const departmentId =
+    decision.membership.role === Role.TECHNICIAN
+      ? decision.membership.departmentId
+      : null;
+  if (departmentId !== null) {
+    const department = await db.department.findUnique({
+      where: { id: departmentId },
+      select: { id: true },
+    });
+    if (!department) {
+      throw new NotFoundException('Department not found');
+    }
+  }
+
+  return db.user.update({
+    where: { id: userId },
+    data: { role: decision.membership.role, departmentId },
+    select: publicUser,
+  });
 }

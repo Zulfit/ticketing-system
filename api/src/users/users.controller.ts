@@ -26,6 +26,6 @@ export class UsersController {
   @Roles(Role.ADMIN)
   @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
-    return this.users.update(id, dto);
+    return this.users.changeRole(id, dto);
   }
 }

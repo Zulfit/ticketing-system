@@ -156,6 +156,51 @@ describe('Users', () => {
     });
   });
 
+  it('turns a reporter into an admin and leaves them with no department', async () => {
+    const { seed } = await import('../prisma/seed.js');
+    await seed(app.get(PrismaService));
+    const admin = await signIn(app, 'admin@example.com');
+    const reporter = await signIn(app, 'reporter@example.com');
+
+    const updated = await request(app.getHttpServer())
+      .patch(`/api/users/${reporter.user.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ role: 'ADMIN' })
+      .expect(200);
+
+    expect(updated.body).toEqual({
+      id: reporter.user.id,
+      name: 'Riley Reporter',
+      email: 'reporter@example.com',
+      role: 'ADMIN',
+      department: null,
+    });
+
+    const me = await request(app.getHttpServer())
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(me.body.role).toBe('ADMIN');
+    expect(me.body.department).toBeNull();
+
+    const listed = await request(app.getHttpServer())
+      .get('/api/users')
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    const samePerson = listed.body.filter(
+      (person: { id: number }) => person.id === reporter.user.id,
+    );
+    expect(samePerson).toEqual([
+      {
+        id: reporter.user.id,
+        name: 'Riley Reporter',
+        email: 'reporter@example.com',
+        role: 'ADMIN',
+        department: null,
+      },
+    ]);
+  });
+
   it('refuses a technician with no department and leaves the reporter in place', async () => {
     const { seed } = await import('../prisma/seed.js');
     await seed(app.get(PrismaService));
@@ -227,9 +272,7 @@ describe('Users', () => {
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ departmentId: facilities.id })
       .expect(400);
-    expect(department.body.message).toBe(
-      'Only a technician has a department',
-    );
+    expect(department.body.message).toBe('Only a technician has a department');
 
     const empty = await request(app.getHttpServer())
       .patch(`/api/users/${reporter.user.id}`)
@@ -298,6 +341,16 @@ describe('Users', () => {
       .set('Authorization', `Bearer ${technician.token}`)
       .send({ status: 'RESOLVED' })
       .expect(200);
+
+    const stillAssignee = await request(app.getHttpServer())
+      .patch(`/api/users/${technician.user.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ role: 'ADMIN' })
+      .expect(400);
+    expect(stillAssignee.body.message).toBe(
+      'Reassign their tickets before making them an admin',
+    );
+
     await request(app.getHttpServer())
       .patch(`/api/tickets/${ticket.body.id}/status`)
       .set('Authorization', `Bearer ${admin.token}`)
