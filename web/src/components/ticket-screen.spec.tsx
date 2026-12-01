@@ -58,6 +58,8 @@ type Ticket = {
   assignee: Person | null;
   department: { id: number; name: string };
   creator: Person;
+  createdAt: string;
+  updatedAt: string;
   nextAction: { action: TicketAction; status: Status }[];
   editable: {
     title: boolean;
@@ -159,6 +161,8 @@ function ticket(id: number, title: string, overrides: Partial<Ticket> = {}): Tic
     assignee: null,
     department: { id: 1, name: 'Facilities' },
     creator: riley,
+    createdAt: '2026-03-15T06:00:00.000Z',
+    updatedAt: '2026-03-15T08:00:00.000Z',
     nextAction: [],
     editable: {
       title: false,
@@ -345,8 +349,8 @@ function section(name: string) {
   return found;
 }
 
-function commentItems() {
-  return within(section('Comments')).getAllByRole('listitem');
+function activityItems() {
+  return within(section('Activity')).getAllByRole('listitem');
 }
 
 function resolvedTicket() {
@@ -369,7 +373,7 @@ afterEach(() => {
 });
 
 describe('TicketScreen comments', () => {
-  it('shows the thread above history, oldest first, with the author and the time', async () => {
+  it('shows comments and history together, oldest first', async () => {
     serve({
       tickets: { '12': leakingValve },
       threads: { '12': { comments: [stillDripping, valveShut], canComment: true } },
@@ -377,18 +381,18 @@ describe('TicketScreen comments', () => {
 
     render(<TicketScreen id="12" />);
 
-    const commentsHeading = await screen.findByRole('heading', { name: 'Comments' });
-    const historyHeading = screen.getByRole('heading', { name: 'History' });
-    expect(
-      commentsHeading.compareDocumentPosition(historyHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument();
 
-    const items = commentItems();
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent('Still dripping');
-    expect(items[0]).toHaveTextContent(`Riley Reporter · ${localTime(stillDripping.createdAt)}`);
-    expect(items[1]).toHaveTextContent('The valve is shut');
-    expect(items[1]).toHaveTextContent(`Taylor Technician · ${localTime(valveShut.createdAt)}`);
+    const items = activityItems();
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Open'),
+      expect.stringContaining('Still dripping'),
+      expect.stringContaining('The valve is shut'),
+    ]);
+    expect(items[1]).toHaveTextContent('Still dripping');
+    expect(items[1]).toHaveTextContent(`Riley Reporter · ${localTime(stillDripping.createdAt)}`);
+    expect(items[2]).toHaveTextContent('The valve is shut');
+    expect(items[2]).toHaveTextContent(`Taylor Technician · ${localTime(valveShut.createdAt)}`);
   });
 
   it('shows the comment form when the ticket still accepts a comment', async () => {
@@ -436,11 +440,11 @@ describe('TicketScreen comments', () => {
     await user.click(screen.getByRole('button', { name: 'Comment' }));
 
     await waitFor(() => {
-      expect(commentItems()).toHaveLength(2);
+      expect(activityItems()).toHaveLength(3);
     });
-    const items = commentItems();
-    expect(items[0]).toHaveTextContent('The valve is shut');
-    expect(items[1]).toHaveTextContent('Still dripping');
+    const items = activityItems();
+    expect(items[1]).toHaveTextContent('The valve is shut');
+    expect(items[2]).toHaveTextContent('Still dripping');
     expect(field).toHaveValue('');
     expect(posted).toEqual([{ ticketId: '12', body: 'Still dripping' }]);
   });
@@ -460,7 +464,7 @@ describe('TicketScreen comments', () => {
 
     expect(await screen.findByText('This ticket accepts no new comment')).toBeInTheDocument();
     expect(field).toHaveValue('Too late');
-    expect(commentItems()).toHaveLength(1);
+    expect(activityItems()).toHaveLength(2);
   });
 
   it('shows the error and keeps the ticket when the thread cannot be loaded', async () => {
@@ -473,7 +477,7 @@ describe('TicketScreen comments', () => {
 
     expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
     expect(screen.getByText('Could not load the comments')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Activity' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Comment' })).not.toBeInTheDocument();
   });
 
@@ -514,7 +518,7 @@ describe('TicketScreen comments', () => {
     render(<TicketScreen id="12" />);
 
     expect(await screen.findByText('You cannot see this ticket.')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Comments' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Activity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
   });
 
@@ -554,7 +558,7 @@ describe('TicketScreen photos and next action', () => {
     expect(within(section('Photos')).getByText(leakPhoto.fileName)).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Photos' }).compareDocumentPosition(
-        screen.getByRole('heading', { name: 'Comments' }),
+        screen.getByRole('heading', { name: 'Activity' }),
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
 
@@ -721,6 +725,9 @@ describe('TicketScreen photos and next action', () => {
     expect(screen.queryByRole('button', { name: 'Return to open' })).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Note (optional)' }), '  Not maintenance  ');
     await user.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(screen.getByText('Reject this ticket?')).toBeInTheDocument();
+    expect(screen.queryByText('Open to Rejected')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm reject' }));
 
     expect(await screen.findByText('Rejected')).toBeInTheDocument();
     expect(screen.getByText('Open to Rejected')).toBeInTheDocument();
@@ -783,6 +790,7 @@ describe('TicketScreen photos and next action', () => {
     expect(screen.getByText('This is a real leak')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Return to open' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByRole('option', { name: 'Electrical' })).toBeInTheDocument();
     expect(posted).toEqual([{ status: 'OPEN', note: 'This is a real leak' }]);
   });
@@ -812,7 +820,7 @@ describe('TicketScreen photos and next action', () => {
     expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
     expect(screen.getByText('Could not load the photos')).toBeInTheDocument();
     expect(screen.getByText('Still dripping')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Activity' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add photo' })).not.toBeInTheDocument();
   });
 
@@ -985,7 +993,9 @@ describe('TicketScreen correction', () => {
 
     render(<TicketScreen id="12" />);
 
-    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Leaking valve');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Leaking valve');
     expect(screen.getByRole('textbox', { name: 'Description' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Location' })).toBeInTheDocument();
     expect(await screen.findByRole('combobox', { name: 'Department' })).toBeInTheDocument();
@@ -1002,7 +1012,9 @@ describe('TicketScreen correction', () => {
 
     render(<TicketScreen id="12" />);
 
-    expect(await screen.findByRole('combobox', { name: 'Priority' })).toHaveValue('MEDIUM');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('combobox', { name: 'Priority' })).toHaveValue('MEDIUM');
     expect(screen.getByRole('combobox', { name: 'Department' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
@@ -1094,7 +1106,9 @@ describe('TicketScreen correction', () => {
 
     render(<TicketScreen id="12" />);
 
-    expect(await screen.findByRole('combobox', { name: 'Department' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('combobox', { name: 'Department' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'New department' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
   });
@@ -1113,7 +1127,8 @@ describe('TicketScreen correction', () => {
 
     render(<TicketScreen id="12" />);
     const user = userEvent.setup();
-    const title = await screen.findByRole('textbox', { name: 'Title' });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const title = screen.getByRole('textbox', { name: 'Title' });
     await user.clear(title);
     await user.type(title, 'Burst pipe');
     await user.click(screen.getByRole('button', { name: 'Save' }));
