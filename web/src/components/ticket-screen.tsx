@@ -30,6 +30,7 @@ type Ticket = {
   assignee: Person | null;
   department: { id: number; name: string };
   creator: Person;
+  editable: EditableFields;
   nextAction: { action: TicketAction; status: TicketStatusName }[];
   history: {
     id: number;
@@ -70,12 +71,27 @@ type PhotoList = {
   canRemove: boolean;
 };
 
+type Department = {
+  id: number;
+  name: string;
+};
+
+type EditableFields = {
+  title: boolean;
+  description: boolean;
+  location: boolean;
+  department: boolean;
+  priority: boolean;
+};
+
 const priorityLabels: Record<Ticket['priority'], string> = {
   LOW: 'Low',
   MEDIUM: 'Medium',
   HIGH: 'High',
   URGENT: 'Urgent',
 };
+
+const priorityOrder: Ticket['priority'][] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 
 const statusLabels: Record<Ticket['status'], string> = {
   OPEN: 'Open',
@@ -117,6 +133,14 @@ export function TicketScreen({ id }: { id: string }) {
   const [photoPending, setPhotoPending] = useState(false);
   const photoForm = useRef<HTMLFormElement>(null);
   const [ready, setReady] = useState(false);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [location, setLocation] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
+  const [priority, setPriority] = useState<Ticket['priority']>('MEDIUM');
+  const [correctError, setCorrectError] = useState<string | null>(null);
+  const [correctPending, setCorrectPending] = useState(false);
   const [commentTicketId, setCommentTicketId] = useState(id);
   if (commentTicketId !== id) {
     setCommentTicketId(id);
@@ -127,6 +151,8 @@ export function TicketScreen({ id }: { id: string }) {
     setPhotos(null);
     setPhotoError(null);
     setPhotoFormError(null);
+    setCorrectError(null);
+    setCorrectPending(false);
   }
 
   useEffect(() => {
@@ -141,6 +167,28 @@ export function TicketScreen({ id }: { id: string }) {
         if (ignore) return;
         setTicket(loaded);
         setUser(current);
+        setTitle(loaded.title);
+        setDescription(loaded.description);
+        setLocation(loaded.location);
+        setDepartmentId(String(loaded.department.id));
+        setPriority(loaded.priority);
+        if (loaded.editable.department) {
+          try {
+            const list = await api<Department[]>('/departments');
+            if (ignore) return;
+            setDepartments(list);
+          } catch (caught) {
+            if (ignore) return;
+            if (caught instanceof ApiError && caught.status === 401) {
+              clearToken();
+              router.replace('/');
+              return;
+            }
+            setCorrectError(
+              caught instanceof Error ? caught.message : 'Could not load the departments',
+            );
+          }
+        }
         if (current.role === 'ADMIN' && loaded.status === 'OPEN') {
           const people = await api<Technician[]>(
             `/users?role=TECHNICIAN&departmentId=${loaded.department.id}`,
@@ -355,6 +403,48 @@ export function TicketScreen({ id }: { id: string }) {
     }
   }
 
+  async function onCorrect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ticket) return;
+    setCorrectError(null);
+    setCorrectPending(true);
+    const body: {
+      title?: string;
+      description?: string;
+      location?: string;
+      departmentId?: number;
+      priority?: Ticket['priority'];
+    } = {};
+    if (ticket.editable.title) body.title = title;
+    if (ticket.editable.description) body.description = description;
+    if (ticket.editable.location) body.location = location;
+    if (ticket.editable.department) body.departmentId = Number(departmentId);
+    if (ticket.editable.priority) body.priority = priority;
+    try {
+      const updated = await api<Ticket>(`/tickets/${ticket.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+      setTicket(updated);
+      setTitle(updated.title);
+      setDescription(updated.description);
+      setLocation(updated.location);
+      setDepartmentId(String(updated.department.id));
+      setPriority(updated.priority);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearToken();
+        router.replace('/');
+        return;
+      }
+      setCorrectError(
+        caught instanceof Error ? caught.message : 'Could not save the ticket',
+      );
+    } finally {
+      setCorrectPending(false);
+    }
+  }
+
   if (!ready) {
     return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
   }
@@ -372,6 +462,14 @@ export function TicketScreen({ id }: { id: string }) {
   }
 
   const canAssign = user?.role === 'ADMIN' && ticket.status === 'OPEN';
+  const canCorrect =
+    ticket.editable.title ||
+    ticket.editable.description ||
+    ticket.editable.location ||
+    ticket.editable.department ||
+    ticket.editable.priority;
+  const departmentChoices =
+    departments.length > 0 ? departments : [ticket.department];
 
   return (
     <article className="flex w-full max-w-md flex-col gap-4">
@@ -396,6 +494,89 @@ export function TicketScreen({ id }: { id: string }) {
         <dt className="text-zinc-600 dark:text-zinc-400">Assignee</dt>
         <dd>{ticket.assignee?.name ?? 'No assignee'}</dd>
       </dl>
+      {canCorrect ? (
+        <form onSubmit={onCorrect} className="flex flex-col gap-3">
+          {ticket.editable.title ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Title
+              <input
+                required
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+              />
+            </label>
+          ) : null}
+          {ticket.editable.description ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Description
+              <textarea
+                required
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                rows={3}
+                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
+              />
+            </label>
+          ) : null}
+          {ticket.editable.location ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Location
+              <input
+                required
+                value={location}
+                onChange={(event) => setLocation(event.target.value)}
+                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+              />
+            </label>
+          ) : null}
+          {ticket.editable.department ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Department
+              <select
+                required
+                value={departmentId}
+                onChange={(event) => setDepartmentId(event.target.value)}
+                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+              >
+                {departmentChoices.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {ticket.editable.priority ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Priority
+              <select
+                required
+                value={priority}
+                onChange={(event) => {
+                  const next = priorityOrder.find((level) => level === event.target.value);
+                  if (next) setPriority(next);
+                }}
+                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+              >
+                {priorityOrder.map((level) => (
+                  <option key={level} value={level}>
+                    {priorityLabels[level]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {correctError ? <p className="text-sm text-red-600">{correctError}</p> : null}
+          <button
+            type="submit"
+            disabled={correctPending}
+            className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
+          >
+            {correctPending ? 'Saving…' : 'Save'}
+          </button>
+        </form>
+      ) : null}
       {canAssign ? (
         <form onSubmit={onAssign} className="flex flex-col gap-3">
           {technicians.length === 0 ? (

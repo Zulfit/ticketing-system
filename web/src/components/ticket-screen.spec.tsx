@@ -51,6 +51,13 @@ type Ticket = {
   department: { id: number; name: string };
   creator: Person;
   nextAction: { action: TicketAction; status: Status }[];
+  editable: {
+    title: boolean;
+    description: boolean;
+    location: boolean;
+    department: boolean;
+    priority: boolean;
+  };
   history: {
     id: number;
     fromStatus: Status | null;
@@ -145,6 +152,13 @@ function ticket(id: number, title: string, overrides: Partial<Ticket> = {}): Tic
     department: { id: 1, name: 'Facilities' },
     creator: riley,
     nextAction: [],
+    editable: {
+      title: false,
+      description: false,
+      location: false,
+      department: false,
+      priority: false,
+    },
     history: [
       {
         id: 1,
@@ -179,6 +193,13 @@ function json(body: unknown, status = 200) {
 type Thread = { comments: Comment[]; canComment: boolean };
 type PostedComment = { ticketId: string; body: string };
 type StatusBody = { status: string; note?: string };
+type CorrectionBody = {
+  title?: string;
+  description?: string;
+  location?: string;
+  departmentId?: number;
+  priority?: string;
+};
 
 const requested: { path: string; authorization: string | null }[] = [];
 
@@ -189,6 +210,7 @@ function serve(options: {
   photos?: Record<string, PhotoList | Response>;
   onComment?: (ticketId: string, body: string) => Response;
   onStatus?: (ticketId: string, body: StatusBody) => Response;
+  onCorrect?: (ticketId: string, body: CorrectionBody) => Response;
   onPhoto?: (ticketId: string, file: File) => Response;
   onRemovePhoto?: (ticketId: string, photoId: string) => Response;
 }) {
@@ -206,12 +228,25 @@ function serve(options: {
       });
 
       if (path === '/auth/me') return json(options.user ?? reporter);
+      if (path === '/departments' && method === 'GET') {
+        return json([
+          { id: 1, name: 'Facilities' },
+          { id: 2, name: 'Electrical' },
+        ]);
+      }
+      if (path.startsWith('/users') && method === 'GET') return json([]);
 
       const ticketMatch = path.match(/^\/tickets\/([^/]+)$/);
       if (ticketMatch && method === 'GET') {
         const found = options.tickets?.[ticketMatch[1]];
         if (!found) return json({ message: 'Ticket not found' }, 404);
         return found instanceof Response ? found : json(found);
+      }
+      if (ticketMatch && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as CorrectionBody;
+        return options.onCorrect
+          ? options.onCorrect(ticketMatch[1], body)
+          : json({ message: 'Nothing to correct' }, 400);
       }
 
       const commentMatch = path.match(/^\/tickets\/([^/]+)\/comments$/);
@@ -642,6 +677,96 @@ describe('TicketScreen photos and next action', () => {
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
     expect(localStorage.getItem('access_token')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Leaking valve' })).not.toBeInTheDocument();
+  });
+});
+
+const creatorFields = {
+  title: true,
+  description: true,
+  location: true,
+  department: true,
+  priority: false,
+};
+
+const adminFields = {
+  title: false,
+  description: false,
+  location: false,
+  department: true,
+  priority: true,
+};
+
+describe('TicketScreen correction', () => {
+  it('shows the creator fields and no priority control', async () => {
+    serve({
+      tickets: { '12': ticket(12, 'Leaking valve', { editable: creatorFields }) },
+      threads: { '12': { comments: [], canComment: false } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveValue('Leaking valve');
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Location' })).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Department' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Priority' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('shows priority and department for an admin', async () => {
+    serve({
+      user: admin,
+      tickets: { '12': ticket(12, 'Leaking valve', { editable: adminFields }) },
+      threads: { '12': { comments: [], canComment: true } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('combobox', { name: 'Priority' })).toHaveValue('MEDIUM');
+    expect(screen.getByRole('combobox', { name: 'Department' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Location' })).not.toBeInTheDocument();
+  });
+
+  it('hides the form when nothing is editable', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [], canComment: false } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('saves the creator fields and shows the new title', async () => {
+    const open = ticket(12, 'Leaking valve', { editable: creatorFields });
+    let sent: CorrectionBody | undefined;
+    serve({
+      tickets: { '12': open },
+      threads: { '12': { comments: [], canComment: false } },
+      onCorrect: (_ticketId, body) => {
+        sent = body;
+        return json({ ...open, title: 'Burst pipe' });
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    await user.clear(title);
+    await user.type(title, 'Burst pipe');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('heading', { name: 'Burst pipe' })).toBeInTheDocument();
+    expect(sent).toEqual({
+      title: 'Burst pipe',
+      description: 'Water on the floor of the boiler room.',
+      location: 'Boiler room',
+      departmentId: 1,
+    });
   });
 });
 
