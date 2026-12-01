@@ -54,12 +54,15 @@ stateDiagram-v2
   Open --> Rejected: Admin rejects it
   Rejected --> Open: Creator or an admin sends it back
   Assigned --> InProgress: Assignee starts the work
+  Assigned --> Assigned: Admin gives it to another technician in the department
   InProgress --> Resolved: Assignee marks the work done
+  InProgress --> Assigned: Admin gives it to another technician in the department
   Resolved --> Closed: Creator or an admin accepts it
   Resolved --> InProgress: Creator or an admin reopens it
+  Resolved --> Assigned: Admin gives it to another technician and clears the resolution
 ```
 
-Assigning is only from open, and the assignee must be a technician in the ticket's department. The assignee is the only person who can start the work or mark it resolved. Marking it resolved records the resolution time. The creator or an admin can close a resolved ticket, or reopen it back to in progress with the same assignee. Reopening clears that recorded resolution. An admin can reject an open ticket that is not valid work. The creator or an admin can send that rejected ticket back to open. Sending it back is not a reopen. Each change writes a history row: previous status, new status, who did it, when, and an optional note. Any other change is refused. Closed has no later transition.
+The first assignment is from open, and the assignee must be a technician in the ticket's department. From assigned, in progress, or resolved, an admin can give the ticket to a different technician in that same department. The ticket becomes assigned, and a recorded resolution is cleared. A closed or rejected ticket cannot be given to someone else this way. The assignee is the only person who can start the work or mark it resolved. Marking it resolved records the resolution time. The creator or an admin can close a resolved ticket, or reopen it back to in progress with the same assignee. Reopening clears that recorded resolution. An admin can reject an open ticket that is not valid work. The creator or an admin can send that rejected ticket back to open. Sending it back is not a reopen. Each change writes a history row: previous status, new status, who did it, when, and an optional note. Giving the ticket to someone else records the previous assignee and the new assignee in that note. Any other change is refused. Closed has no later transition.
 
 A new ticket starts at medium priority. The reporter does not choose the priority. The list can filter by it.
 
@@ -120,13 +123,13 @@ Shipped, from the closed issues:
 - An admin rejects an open ticket. The creator or an admin can send that rejected ticket back to open. A reporter cannot reject one, and a closed ticket stays closed. [#7](https://github.com/Zulfit/ticketing-system/issues/7)
 - Comments from the creator, the current assignee, or an admin while the ticket is open, assigned, or in progress. [#12](https://github.com/Zulfit/ticketing-system/issues/12)
 - Photos. The current assignee adds one while the ticket is assigned, in progress, or resolved. An admin can remove one, including after the ticket is closed. [#13](https://github.com/Zulfit/ticketing-system/issues/13)
+- An admin gives an assigned, in-progress, or resolved ticket to another technician in the same department. The ticket becomes assigned, and a recorded resolution is cleared. [#9](https://github.com/Zulfit/ticketing-system/issues/9)
 
 Still open:
 
 | Issue | Work | When |
 |---|---|---|
 | [#8](https://github.com/Zulfit/ticketing-system/issues/8) | Correct an open ticket, and let an admin set the priority | after the first version |
-| [#9](https://github.com/Zulfit/ticketing-system/issues/9) | Give the ticket to another technician in the same department | after the first version |
 | [#10](https://github.com/Zulfit/ticketing-system/issues/10) | Change a user's role | after the first version |
 | [#11](https://github.com/Zulfit/ticketing-system/issues/11) | Admin summary: counts by status and priority, and average time to resolution | labelled for the first version, still open |
 | [#14](https://github.com/Zulfit/ticketing-system/issues/14) | Move a ticket to another department and name the new assignee together | after the first version |
