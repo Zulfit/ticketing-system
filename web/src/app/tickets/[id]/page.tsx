@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { AppShell } from '@/components/app-shell';
 import { TicketScreen } from '@/components/ticket-screen';
 
 export default function TicketPage({
@@ -7,15 +8,11 @@ export default function TicketPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <main className="flex flex-1 items-center justify-center px-6 py-16">
-      <Suspense
-        fallback={
-          <p className="text-sm text-muted">Loading…</p>
-        }
-      >
+    <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+      <AppShell>
         <TicketLoader params={params} />
-      </Suspense>
-    </main>
+      </AppShell>
+    </Suspense>
   );
 }
 

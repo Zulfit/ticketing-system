@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -149,15 +148,8 @@ export function UsersScreen() {
   const admin = user.role === 'ADMIN';
 
   return (
-    <section className="flex w-full max-w-md flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
-        <p className="mt-1 text-sm text-muted">
-          <Link href="/" className="font-medium text-foreground">
-            Back
-          </Link>
-        </p>
-      </div>
+    <section className="flex w-full max-w-3xl flex-col gap-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
 
       {error ? <p className="text-sm text-danger">{error}</p> : null}
 
