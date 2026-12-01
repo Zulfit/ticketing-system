@@ -18,7 +18,9 @@ type TicketStatusName =
   | 'CLOSED'
   | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'reassign';
+
+type StatusAction = Exclude<TicketAction, 'reassign'>;
 
 type Ticket = {
   id: number;
@@ -102,7 +104,7 @@ const statusLabels: Record<Ticket['status'], string> = {
   REJECTED: 'Rejected',
 };
 
-const actionLabels: Record<TicketAction, { label: string; pendingLabel: string }> = {
+const actionLabels: Record<StatusAction, { label: string; pendingLabel: string }> = {
   start: { label: 'Start work', pendingLabel: 'Starting…' },
   resolve: { label: 'Mark resolved', pendingLabel: 'Resolving…' },
   close: { label: 'Close', pendingLabel: 'Closing…' },
@@ -189,7 +191,10 @@ export function TicketScreen({ id }: { id: string }) {
             );
           }
         }
-        if (current.role === 'ADMIN' && loaded.status === 'OPEN') {
+        if (
+          (current.role === 'ADMIN' && loaded.status === 'OPEN') ||
+          loaded.nextAction.some((action) => action.action === 'reassign')
+        ) {
           const people = await api<Technician[]>(
             `/users?role=TECHNICIAN&departmentId=${loaded.department.id}`,
           );
@@ -260,8 +265,43 @@ export function TicketScreen({ id }: { id: string }) {
         body: JSON.stringify({ assigneeId: Number(assigneeId) }),
       });
       setTicket(updated);
+      setAssigneeId('');
+      try {
+        const loadedThread = await api<CommentThread>(`/tickets/${ticket.id}/comments`);
+        setThread(loadedThread);
+        setCommentError(null);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setCommentError(
+          caught instanceof Error ? caught.message : 'Could not load the comments',
+        );
+      }
+      try {
+        const loadedPhotos = await api<PhotoList>(`/tickets/${ticket.id}/photos`);
+        setPhotos(loadedPhotos);
+        setPhotoError(null);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setPhotoError(
+          caught instanceof Error ? caught.message : 'Could not load the photos',
+        );
+      }
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearToken();
+        router.replace('/');
+        return;
+      }
       setAssignError(caught instanceof Error ? caught.message : 'Could not assign the ticket');
+    } finally {
       setPending(false);
     }
   }
@@ -462,6 +502,21 @@ export function TicketScreen({ id }: { id: string }) {
   }
 
   const canAssign = user?.role === 'ADMIN' && ticket.status === 'OPEN';
+  const giving =
+    !canAssign && ticket.nextAction.some((action) => action.action === 'reassign');
+  const assignChoices = giving
+    ? technicians.filter((person) => person.id !== ticket.assignee?.id)
+    : technicians;
+  const statusActions = ticket.nextAction.filter(
+    (action): action is { action: StatusAction; status: TicketStatusName } =>
+      action.action !== 'reassign',
+  );
+  const assignFieldLabel = giving ? 'Another technician' : 'Assign a technician';
+  const assignButtonLabel = giving ? 'Give to another technician' : 'Assign';
+  const assignPendingLabel = giving ? 'Giving…' : 'Assigning…';
+  const assignEmptyLabel = giving
+    ? 'No other technician in this department.'
+    : 'No technician in this department.';
   const canCorrect =
     ticket.editable.title ||
     ticket.editable.description ||
@@ -577,13 +632,13 @@ export function TicketScreen({ id }: { id: string }) {
           </button>
         </form>
       ) : null}
-      {canAssign ? (
+      {canAssign || giving ? (
         <form onSubmit={onAssign} className="flex flex-col gap-3">
-          {technicians.length === 0 ? (
-            <p className="text-sm">No technician in this department.</p>
+          {assignChoices.length === 0 ? (
+            <p className="text-sm">{assignEmptyLabel}</p>
           ) : (
             <label className="flex flex-col gap-1 text-sm">
-              Assign a technician
+              {assignFieldLabel}
               <select
                 required
                 value={assigneeId}
@@ -591,7 +646,7 @@ export function TicketScreen({ id }: { id: string }) {
                 className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               >
                 <option value="">Choose a technician</option>
-                {technicians.map((technician) => (
+                {assignChoices.map((technician) => (
                   <option key={technician.id} value={technician.id}>
                     {technician.name}
                   </option>
@@ -600,18 +655,18 @@ export function TicketScreen({ id }: { id: string }) {
             </label>
           )}
           {assignError ? <p className="text-sm text-red-600">{assignError}</p> : null}
-          {technicians.length > 0 ? (
+          {assignChoices.length > 0 ? (
             <button
               type="submit"
               disabled={pending}
               className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
             >
-              {pending ? 'Assigning…' : 'Assign'}
+              {pending ? assignPendingLabel : assignButtonLabel}
             </button>
           ) : null}
         </form>
       ) : null}
-      {ticket.nextAction.length > 0 ? (
+      {statusActions.length > 0 ? (
         <form
           onSubmit={(event) => event.preventDefault()}
           className="flex flex-col gap-3"
@@ -626,7 +681,7 @@ export function TicketScreen({ id }: { id: string }) {
             />
           </label>
           {statusError ? <p className="text-sm text-red-600">{statusError}</p> : null}
-          {ticket.nextAction.map((action) => {
+          {statusActions.map((action) => {
             const labels = actionLabels[action.action];
             return (
               <button

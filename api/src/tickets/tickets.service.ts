@@ -24,6 +24,7 @@ import {
 } from './photo-upload.js';
 import {
   nextAction,
+  reassign,
   transitionStatus,
   transitionToAssigned,
 } from './ticket-status.js';
@@ -188,16 +189,20 @@ export class TicketsService {
   async assign(user: AuthUser, id: number, dto: AssignTicketDto) {
     const ticket = await this.prisma.ticket.findUnique({
       where: { id },
-      select: { status: true, departmentId: true },
+      select: {
+        status: true,
+        departmentId: true,
+        assignee: { select: person },
+        reporter: { select: person },
+      },
     });
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
     }
-    const toStatus = transitionToAssigned(ticket.status);
 
     const assignee = await this.prisma.user.findUnique({
       where: { id: dto.assigneeId },
-      select: { role: true, departmentId: true },
+      select: { name: true, role: true, departmentId: true },
     });
     if (
       !assignee ||
@@ -209,20 +214,64 @@ export class TicketsService {
       );
     }
 
-    const updated = await this.prisma.ticket.update({
-      where: { id },
-      data: {
-        assigneeId: dto.assigneeId,
-        status: toStatus,
-        history: {
-          create: {
-            fromStatus: ticket.status,
-            toStatus,
-            changedById: user.userId,
+    if (ticket.status === TicketStatus.OPEN) {
+      const toStatus = transitionToAssigned(ticket.status);
+      const updated = await this.prisma.ticket.update({
+        where: { id },
+        data: {
+          assigneeId: dto.assigneeId,
+          status: toStatus,
+          history: {
+            create: {
+              fromStatus: ticket.status,
+              toStatus,
+              changedById: user.userId,
+            },
           },
         },
+        select: ticketSelect,
+      });
+      return this.toPublicTicket(updated, user);
+    }
+
+    const change = reassign(
+      {
+        status: ticket.status,
+        assigneeId: ticket.assignee?.id ?? null,
+        creatorId: ticket.reporter.id,
       },
-      select: ticketSelect,
+      user,
+      dto.assigneeId,
+    );
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.ticket.updateMany({
+        where: {
+          id,
+          status: ticket.status,
+          assigneeId: ticket.assignee?.id ?? null,
+        },
+        data: {
+          assigneeId: change.assigneeId,
+          status: change.status,
+          resolvedAt: change.resolvedAt,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new BadRequestException('That status change is not allowed');
+      }
+      await tx.statusHistory.create({
+        data: {
+          ticketId: id,
+          fromStatus: ticket.status,
+          toStatus: change.status,
+          note: `${ticket.assignee?.name ?? 'No assignee'} to ${assignee.name}`,
+          changedById: user.userId,
+        },
+      });
+      return tx.ticket.findUniqueOrThrow({
+        where: { id },
+        select: ticketSelect,
+      });
     });
 
     return this.toPublicTicket(updated, user);
