@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Select, TextInput } from '@/components/ui/fields';
 import { api, clearToken, CurrentUser, getToken } from '@/lib/api';
 
 type Department = {
@@ -158,7 +160,7 @@ export function DepartmentsScreen() {
   }
 
   if (!ready || !user) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
+    return <p className="text-sm text-muted">Loading…</p>;
   }
 
   const admin = user.role === 'ADMIN';
@@ -167,7 +169,7 @@ export function DepartmentsScreen() {
     <section className="flex w-full max-w-md flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Departments</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-muted">
           <Link href="/" className="font-medium text-foreground">
             Back
           </Link>
@@ -178,29 +180,20 @@ export function DepartmentsScreen() {
         <form onSubmit={addDepartment} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm">
             Name
-            <input
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
-            />
+            <TextInput required value={name} onChange={(event) => setName(event.target.value)} />
           </label>
-          <button
-            type="submit"
-            disabled={pending}
-            className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-          >
+          <Button type="submit" disabled={pending}>
             Add department
-          </button>
+          </Button>
         </form>
       ) : null}
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
 
       {admin && removal ? (
         <form onSubmit={deleteDepartment} className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold">Delete {removal.department.name}</h2>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="text-sm text-muted">
             Place each technician in another department or give them another role.
           </p>
           {removal.technicians.length === 0 ? (
@@ -209,7 +202,7 @@ export function DepartmentsScreen() {
             removal.technicians.map((technician) => (
               <label key={technician.id} className="flex flex-col gap-1 text-sm">
                 New department or role for {technician.name}
-                <select
+                <Select
                   required
                   value={removal.choices[technician.id] ?? ''}
                   onChange={(event) =>
@@ -225,7 +218,6 @@ export function DepartmentsScreen() {
                         : current,
                     )
                   }
-                  className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
                 >
                   <option value="">Choose</option>
                   {departments
@@ -237,25 +229,16 @@ export function DepartmentsScreen() {
                     ))}
                   <option value="REPORTER">Reporter</option>
                   <option value="ADMIN">Admin</option>
-                </select>
+                </Select>
               </label>
             ))
           )}
-          <button
-            type="submit"
-            disabled={pending}
-            className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-          >
+          <Button type="submit" variant="danger" disabled={pending}>
             Delete department
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => setRemoval(null)}
-            className="h-11 rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700 disabled:opacity-60"
-          >
+          </Button>
+          <Button type="button" variant="secondary" disabled={pending} onClick={() => setRemoval(null)}>
             Cancel
-          </button>
+          </Button>
         </form>
       ) : null}
 
@@ -267,7 +250,7 @@ export function DepartmentsScreen() {
                 onSubmit={(event) => renameDepartment(event, department.id)}
                 className="flex items-center gap-2"
               >
-                <input
+                <TextInput
                   required
                   aria-label={`Rename ${department.name}`}
                   value={drafts[department.id] ?? department.name}
@@ -277,24 +260,20 @@ export function DepartmentsScreen() {
                       [department.id]: event.target.value,
                     }))
                   }
-                  className="h-11 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+                  className="min-w-0 flex-1"
                 />
-                <button
-                  type="submit"
-                  disabled={pending}
-                  className="h-11 rounded-full border border-zinc-300 px-4 font-medium dark:border-zinc-700 disabled:opacity-60"
-                >
+                <Button type="submit" variant="secondary" disabled={pending}>
                   Rename
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="secondary"
                   disabled={pending}
                   aria-label={`Delete ${department.name}`}
                   onClick={() => startRemoval(department)}
-                  className="h-11 rounded-full border border-zinc-300 px-4 font-medium dark:border-zinc-700 disabled:opacity-60"
                 >
                   Delete
-                </button>
+                </Button>
               </form>
             ) : (
               <p>{department.name}</p>

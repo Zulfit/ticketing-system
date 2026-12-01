@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Select, Textarea, TextInput } from '@/components/ui/fields';
 import { api, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
 
 type Department = {
@@ -78,14 +80,14 @@ export function FileTicketScreen() {
   }
 
   if (!ready) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
+    return <p className="text-sm text-muted">Loading…</p>;
   }
 
   if (!user) {
     return (
       <section className="flex w-full max-w-md flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">File a ticket</h1>
-        <p className="text-sm text-red-600">{error ?? 'Could not load the form'}</p>
+        <p className="text-sm text-danger">{error ?? 'Could not load the form'}</p>
         <Link href="/" className="text-sm font-medium">
           Back
         </Link>
@@ -109,7 +111,7 @@ export function FileTicketScreen() {
     <form onSubmit={onSubmit} className="flex w-full max-w-md flex-col gap-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">File a ticket</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-muted">
           <Link href="/" className="font-medium text-foreground">
             Back
           </Link>
@@ -117,38 +119,30 @@ export function FileTicketScreen() {
       </div>
       <label className="flex flex-col gap-1 text-sm">
         Title
-        <input
-          required
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
-        />
+        <TextInput required value={title} onChange={(event) => setTitle(event.target.value)} />
       </label>
       <label className="flex flex-col gap-1 text-sm">
         Description
-        <textarea
+        <Textarea
           required
           value={description}
           onChange={(event) => setDescription(event.target.value)}
-          className="min-h-28 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
         />
       </label>
       <label className="flex flex-col gap-1 text-sm">
         Location
-        <input
+        <TextInput
           required
           value={location}
           onChange={(event) => setLocation(event.target.value)}
-          className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
         />
       </label>
       <label className="flex flex-col gap-1 text-sm">
         Department
-        <select
+        <Select
           required
           value={departmentId}
           onChange={(event) => setDepartmentId(event.target.value)}
-          className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
         >
           <option value="">Choose a department</option>
           {departments.map((department) => (
@@ -156,16 +150,12 @@ export function FileTicketScreen() {
               {department.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      <button
-        type="submit"
-        disabled={pending}
-        className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-      >
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <Button type="submit" disabled={pending}>
         {pending ? 'Filing…' : 'File ticket'}
-      </button>
+      </Button>
     </form>
   );
 }

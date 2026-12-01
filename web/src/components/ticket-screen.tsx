@@ -3,7 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { PriorityBadge, StatusBadge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Select, Textarea, TextInput } from '@/components/ui/fields';
 import { api, apiBlob, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
+import { priorities, priorityLabel, statusLabel } from '@/lib/labels';
 
 type Person = {
   id: number;
@@ -92,24 +96,6 @@ type EditableFields = {
   location: boolean;
   department: boolean;
   priority: boolean;
-};
-
-const priorityLabels: Record<Ticket['priority'], string> = {
-  LOW: 'Low',
-  MEDIUM: 'Medium',
-  HIGH: 'High',
-  URGENT: 'Urgent',
-};
-
-const priorityOrder: Ticket['priority'][] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-
-const statusLabels: Record<Ticket['status'], string> = {
-  OPEN: 'Open',
-  ASSIGNED: 'Assigned',
-  IN_PROGRESS: 'In progress',
-  RESOLVED: 'Resolved',
-  CLOSED: 'Closed',
-  REJECTED: 'Rejected',
 };
 
 const actionLabels: Record<StatusAction, { label: string; pendingLabel: string }> = {
@@ -641,7 +627,7 @@ export function TicketScreen({ id }: { id: string }) {
   }
 
   if (!ready) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
+    return <p className="text-sm text-muted">Loading…</p>;
   }
 
   if (hidden || !ticket) {
@@ -686,7 +672,7 @@ export function TicketScreen({ id }: { id: string }) {
     <article className="flex w-full max-w-md flex-col gap-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{ticket.title}</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-muted">
           <Link href="/" className="font-medium text-foreground">
             Back
           </Link>
@@ -694,15 +680,19 @@ export function TicketScreen({ id }: { id: string }) {
       </div>
       <p>{ticket.description}</p>
       <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-        <dt className="text-zinc-600 dark:text-zinc-400">Location</dt>
+        <dt className="text-muted">Location</dt>
         <dd>{ticket.location}</dd>
-        <dt className="text-zinc-600 dark:text-zinc-400">Department</dt>
+        <dt className="text-muted">Department</dt>
         <dd>{ticket.department.name}</dd>
-        <dt className="text-zinc-600 dark:text-zinc-400">Priority</dt>
-        <dd>{priorityLabels[ticket.priority]}</dd>
-        <dt className="text-zinc-600 dark:text-zinc-400">Status</dt>
-        <dd>{statusLabels[ticket.status]}</dd>
-        <dt className="text-zinc-600 dark:text-zinc-400">Assignee</dt>
+        <dt className="text-muted">Priority</dt>
+        <dd>
+          <PriorityBadge priority={ticket.priority} />
+        </dd>
+        <dt className="text-muted">Status</dt>
+        <dd>
+          <StatusBadge status={ticket.status} />
+        </dd>
+        <dt className="text-muted">Assignee</dt>
         <dd>{ticket.assignee?.name ?? 'No assignee'}</dd>
       </dl>
       {canCorrect ? (
@@ -710,82 +700,73 @@ export function TicketScreen({ id }: { id: string }) {
           {ticket.editable.title ? (
             <label className="flex flex-col gap-1 text-sm">
               Title
-              <input
+              <TextInput
                 required
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               />
             </label>
           ) : null}
           {ticket.editable.description ? (
             <label className="flex flex-col gap-1 text-sm">
               Description
-              <textarea
+              <Textarea
                 required
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 rows={3}
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
               />
             </label>
           ) : null}
           {ticket.editable.location ? (
             <label className="flex flex-col gap-1 text-sm">
               Location
-              <input
+              <TextInput
                 required
                 value={location}
                 onChange={(event) => setLocation(event.target.value)}
-                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               />
             </label>
           ) : null}
           {ticket.editable.department ? (
             <label className="flex flex-col gap-1 text-sm">
               Department
-              <select
+              <Select
                 required
                 value={departmentId}
                 onChange={(event) => setDepartmentId(event.target.value)}
-                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               >
                 {departmentChoices.map((department) => (
                   <option key={department.id} value={department.id}>
                     {department.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
           {ticket.editable.priority ? (
             <label className="flex flex-col gap-1 text-sm">
               Priority
-              <select
+              <Select
                 required
                 value={priority}
                 onChange={(event) => {
-                  const next = priorityOrder.find((level) => level === event.target.value);
+                  const next = priorities.find((level) => level === event.target.value);
                   if (next) setPriority(next);
                 }}
-                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               >
-                {priorityOrder.map((level) => (
+                {priorities.map((level) => (
                   <option key={level} value={level}>
-                    {priorityLabels[level]}
+                    {priorityLabel(level)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
-          {correctError ? <p className="text-sm text-red-600">{correctError}</p> : null}
-          <button
-            type="submit"
-            disabled={correctPending}
-            className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-          >
+          {correctError ? <p className="text-sm text-danger">{correctError}</p> : null}
+          <Button type="submit" disabled={correctPending}>
             {correctPending ? 'Saving…' : 'Save'}
-          </button>
+          </Button>
         </form>
       ) : null}
       {canAssign || giving ? (
@@ -795,11 +776,10 @@ export function TicketScreen({ id }: { id: string }) {
           ) : (
             <label className="flex flex-col gap-1 text-sm">
               {assignFieldLabel}
-              <select
+              <Select
                 required
                 value={assigneeId}
                 onChange={(event) => setAssigneeId(event.target.value)}
-                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               >
                 <option value="">Choose a technician</option>
                 {assignChoices.map((technician) => (
@@ -807,18 +787,14 @@ export function TicketScreen({ id }: { id: string }) {
                     {technician.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
-          {assignError ? <p className="text-sm text-red-600">{assignError}</p> : null}
+          {assignError ? <p className="text-sm text-danger">{assignError}</p> : null}
           {assignChoices.length > 0 ? (
-            <button
-              type="submit"
-              disabled={pending}
-              className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-            >
+            <Button type="submit" disabled={pending}>
               {pending ? assignPendingLabel : assignButtonLabel}
-            </button>
+            </Button>
           ) : null}
         </form>
       ) : null}
@@ -826,11 +802,10 @@ export function TicketScreen({ id }: { id: string }) {
         <form onSubmit={onMove} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm">
             New department
-            <select
+            <Select
               required
               value={moveDepartmentId}
               onChange={(event) => onMoveDepartment(event.target.value)}
-              className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
             >
               <option value="">Choose a department</option>
               {departments
@@ -840,7 +815,7 @@ export function TicketScreen({ id }: { id: string }) {
                     {department.name}
                   </option>
                 ))}
-            </select>
+            </Select>
           </label>
           {moveDepartmentId && moveTechniciansReady && moveTechnicians.length === 0 ? (
             <p className="text-sm">No technician in this department.</p>
@@ -848,11 +823,10 @@ export function TicketScreen({ id }: { id: string }) {
           {moveDepartmentId && moveTechniciansReady && moveTechnicians.length > 0 ? (
             <label className="flex flex-col gap-1 text-sm">
               Technician
-              <select
+              <Select
                 required
                 value={moveAssigneeId}
                 onChange={(event) => setMoveAssigneeId(event.target.value)}
-                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
               >
                 <option value="">Choose a technician</option>
                 {moveTechnicians.map((person) => (
@@ -860,18 +834,14 @@ export function TicketScreen({ id }: { id: string }) {
                     {person.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
-          {moveError ? <p className="text-sm text-red-600">{moveError}</p> : null}
+          {moveError ? <p className="text-sm text-danger">{moveError}</p> : null}
           {moveTechnicians.length > 0 ? (
-            <button
-              type="submit"
-              disabled={movePending}
-              className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-            >
+            <Button type="submit" disabled={movePending}>
               {movePending ? 'Moving…' : 'Move'}
-            </button>
+            </Button>
           ) : null}
         </form>
       ) : null}
@@ -882,47 +852,45 @@ export function TicketScreen({ id }: { id: string }) {
         >
           <label className="flex flex-col gap-1 text-sm">
             Note (optional)
-            <textarea
+            <Textarea
               value={note}
               onChange={(event) => setNote(event.target.value)}
               rows={3}
-              className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
             />
           </label>
-          {statusError ? <p className="text-sm text-red-600">{statusError}</p> : null}
+          {statusError ? <p className="text-sm text-danger">{statusError}</p> : null}
           {statusActions.map((action) => {
             const labels = actionLabels[action.action];
             return (
-              <button
+              <Button
                 key={action.action}
                 type="button"
                 disabled={pendingAction !== null}
                 onClick={() => onStatus(action)}
-                className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
               >
                 {pendingAction === action.action ? labels.pendingLabel : labels.label}
-              </button>
+              </Button>
             );
           })}
         </form>
       ) : null}
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Photos</h2>
-        {photoError ? <p className="text-sm text-red-600">{photoError}</p> : null}
+        {photoError ? <p className="text-sm text-danger">{photoError}</p> : null}
         <ul className="flex flex-col gap-3">
           {photos?.photos.map((photo) => (
             <li key={photo.id} className="flex flex-col gap-2 text-sm">
               <TicketPhoto ticketId={ticket.id} photo={photo} />
               <p>{photo.fileName}</p>
               {photos.canRemove ? (
-                <button
+                <Button
                   type="button"
                   disabled={photoPending}
                   onClick={() => onRemovePhoto(photo.id)}
-                  className="h-11 w-fit rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
+                  className="w-fit"
                 >
                   {photoPending ? 'Removing…' : 'Remove'}
-                </button>
+                </Button>
               ) : null}
             </li>
           ))}
@@ -939,27 +907,23 @@ export function TicketScreen({ id }: { id: string }) {
                 className="text-sm"
               />
             </label>
-            {photoFormError ? <p className="text-sm text-red-600">{photoFormError}</p> : null}
-            <button
-              type="submit"
-              disabled={photoPending}
-              className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-            >
+            {photoFormError ? <p className="text-sm text-danger">{photoFormError}</p> : null}
+            <Button type="submit" disabled={photoPending}>
               {photoPending ? 'Uploading…' : 'Add photo'}
-            </button>
+            </Button>
           </form>
         ) : photoFormError ? (
-          <p className="text-sm text-red-600">{photoFormError}</p>
+          <p className="text-sm text-danger">{photoFormError}</p>
         ) : null}
       </section>
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Comments</h2>
-        {commentError ? <p className="text-sm text-red-600">{commentError}</p> : null}
+        {commentError ? <p className="text-sm text-danger">{commentError}</p> : null}
         <ol className="flex flex-col gap-3">
           {thread?.comments.map((comment) => (
             <li key={comment.id} className="text-sm">
               <p>{comment.body}</p>
-              <p className="text-zinc-600 dark:text-zinc-400">
+              <p className="text-muted">
                 {comment.author.name} · {formatWhen(comment.createdAt)}
               </p>
             </li>
@@ -969,23 +933,18 @@ export function TicketScreen({ id }: { id: string }) {
           <form onSubmit={onComment} className="flex flex-col gap-3">
             <label className="flex flex-col gap-1 text-sm">
               Comment
-              <textarea
+              <Textarea
                 value={commentBody}
                 onChange={(event) => setCommentBody(event.target.value)}
                 rows={3}
-                className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700"
               />
             </label>
             {commentFormError ? (
-              <p className="text-sm text-red-600">{commentFormError}</p>
+              <p className="text-sm text-danger">{commentFormError}</p>
             ) : null}
-            <button
-              type="submit"
-              disabled={commentPending}
-              className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-            >
+            <Button type="submit" disabled={commentPending}>
               {commentPending ? 'Commenting…' : 'Comment'}
-            </button>
+            </Button>
           </form>
         ) : null}
       </section>
@@ -995,7 +954,7 @@ export function TicketScreen({ id }: { id: string }) {
           {ticket.history.map((entry) => (
             <li key={entry.id} className="text-sm">
               <p>{historyChange(entry)}</p>
-              <p className="text-zinc-600 dark:text-zinc-400">
+              <p className="text-muted">
                 {entry.changedBy.name} · {formatWhen(entry.createdAt)}
               </p>
               {entry.note ? <p className="mt-1">{entry.note}</p> : null}
@@ -1049,10 +1008,10 @@ function TicketPhoto({
   }, [photo.id, router, ticketId]);
 
   if (failed) {
-    return <p className="text-sm text-red-600">Could not load the photo</p>;
+    return <p className="text-sm text-danger">Could not load the photo</p>;
   }
   if (!src) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading photo…</p>;
+    return <p className="text-sm text-muted">Loading photo…</p>;
   }
   return (
     // An img request cannot send the Bearer token stored in localStorage.
@@ -1067,9 +1026,9 @@ function TicketPhoto({
 
 function historyChange(entry: Ticket['history'][number]) {
   if (!entry.fromStatus) {
-    return statusLabels[entry.toStatus];
+    return statusLabel(entry.toStatus);
   }
-  return `${statusLabels[entry.fromStatus]} to ${statusLabels[entry.toStatus]}`;
+  return `${statusLabel(entry.fromStatus)} to ${statusLabel(entry.toStatus)}`;
 }
 
 function formatWhen(value: string) {

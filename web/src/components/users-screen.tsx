@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/fields';
 import {
   ApiError,
   api,
@@ -32,9 +34,6 @@ type Draft = {
 };
 
 const roles: Role[] = ['REPORTER', 'TECHNICIAN', 'ADMIN'];
-
-const fieldClass =
-  'h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700';
 
 function draftOf(person: DirectoryUser): Draft {
   return {
@@ -144,7 +143,7 @@ export function UsersScreen() {
   }
 
   if (!ready || !user) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
+    return <p className="text-sm text-muted">Loading…</p>;
   }
 
   const admin = user.role === 'ADMIN';
@@ -153,14 +152,14 @@ export function UsersScreen() {
     <section className="flex w-full max-w-md flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-muted">
           <Link href="/" className="font-medium text-foreground">
             Back
           </Link>
         </p>
       </div>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
 
       {admin ? (
         <ul className="flex flex-col gap-6">
@@ -174,29 +173,28 @@ export function UsersScreen() {
                 >
                   <div>
                     <p className="font-medium">{person.name}</p>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                    <p className="text-sm text-muted">
                       {person.email}
                     </p>
                   </div>
                   <label className="flex flex-col gap-1 text-sm">
                     Role
-                    <select
+                    <Select
                       aria-label={`Role for ${person.name}`}
                       value={draft.role}
                       onChange={(event) => setRole(person.id, event.target.value as Role)}
-                      className={fieldClass}
                     >
                       {roles.map((role) => (
                         <option key={role} value={role}>
                           {roleLabel(role)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   {draft.role === 'TECHNICIAN' ? (
                     <label className="flex flex-col gap-1 text-sm">
                       Department
-                      <select
+                      <Select
                         required
                         aria-label={`Department for ${person.name}`}
                         value={draft.departmentId}
@@ -209,7 +207,6 @@ export function UsersScreen() {
                             },
                           }))
                         }
-                        className={fieldClass}
                       >
                         <option value="">Choose a department</option>
                         {departments.map((department) => (
@@ -217,23 +214,19 @@ export function UsersScreen() {
                             {department.name}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                   ) : null}
-                  <button
-                    type="submit"
-                    disabled={pending}
-                    className="h-11 rounded-full border border-zinc-300 px-4 font-medium dark:border-zinc-700 disabled:opacity-60"
-                  >
+                  <Button type="submit" variant="secondary" disabled={pending}>
                     Save {person.name}
-                  </button>
+                  </Button>
                 </form>
               </li>
             );
           })}
         </ul>
       ) : (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted">
           Only an admin can change a user&apos;s role.
         </p>
       )}

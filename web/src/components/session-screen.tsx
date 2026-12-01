@@ -2,6 +2,10 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { StatusBadge } from '@/components/ui/badge';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Select, TextInput } from '@/components/ui/fields';
 import {
   ApiError,
   api,
@@ -10,12 +14,14 @@ import {
   getToken,
   roleLabel,
   setToken,
+  TicketStatus,
 } from '@/lib/api';
+import { priorities, priorityLabels, statusLabels } from '@/lib/labels';
 
 type TicketSummary = {
   id: number;
   title: string;
-  status: 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'REJECTED';
+  status: TicketStatus;
 };
 
 type TicketListPage = {
@@ -45,27 +51,6 @@ const emptyFilters: ListFilters = {
   search: '',
   page: 1,
 };
-
-const statusLabels: Record<TicketSummary['status'], string> = {
-  OPEN: 'Open',
-  ASSIGNED: 'Assigned',
-  IN_PROGRESS: 'In progress',
-  RESOLVED: 'Resolved',
-  CLOSED: 'Closed',
-  REJECTED: 'Rejected',
-};
-
-const priorities = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
-
-const priorityLabels: Record<(typeof priorities)[number], string> = {
-  LOW: 'Low',
-  MEDIUM: 'Medium',
-  HIGH: 'High',
-  URGENT: 'Urgent',
-};
-
-const fieldClass =
-  'h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700';
 
 function ticketListPath(filters: ListFilters) {
   const params = new URLSearchParams();
@@ -196,42 +181,37 @@ export function SessionScreen() {
   }
 
   if (!ready) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
+    return <p className="text-sm text-muted">Loading…</p>;
   }
 
   if (user) {
     const onFirstPage = filters.page <= 1;
     const onLastPage = filters.page * pageLimit >= list.total;
     return (
-      <section className="flex w-full max-w-sm flex-col gap-4">
+      <Card className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Signed in</h1>
         <p className="text-lg">{user.name}</p>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">{roleLabel(user.role)}</p>
+        <p className="text-sm text-muted">{roleLabel(user.role)}</p>
         {user.role === 'REPORTER' ? (
-          <Link
-            href="/tickets/new"
-            className="flex h-11 items-center justify-center rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
-          >
+          <ButtonLink href="/tickets/new" variant="secondary">
             File a ticket
-          </Link>
+          </ButtonLink>
         ) : null}
         <div className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Tickets</h2>
           <label className="flex flex-col gap-1 text-sm">
             Search
-            <input
+            <TextInput
               type="search"
               value={filters.search}
               onChange={(event) => applyFilters({ search: event.target.value })}
-              className={fieldClass}
             />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Status
-            <select
+            <Select
               value={filters.status}
               onChange={(event) => applyFilters({ status: event.target.value })}
-              className={fieldClass}
             >
               <option value="">Any</option>
               {Object.entries(statusLabels).map(([status, label]) => (
@@ -239,14 +219,13 @@ export function SessionScreen() {
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Priority
-            <select
+            <Select
               value={filters.priority}
               onChange={(event) => applyFilters({ priority: event.target.value })}
-              className={fieldClass}
             >
               <option value="">Any</option>
               {priorities.map((priority) => (
@@ -254,14 +233,13 @@ export function SessionScreen() {
                   {priorityLabels[priority]}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Department
-            <select
+            <Select
               value={filters.departmentId}
               onChange={(event) => applyFilters({ departmentId: event.target.value })}
-              className={fieldClass}
             >
               <option value="">Any</option>
               {departments.map((department) => (
@@ -269,125 +247,106 @@ export function SessionScreen() {
                   {department.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="text-sm text-muted">
             {list.total} {list.total === 1 ? 'ticket' : 'tickets'}
           </p>
-          {listError ? <p className="text-sm text-red-600">{listError}</p> : null}
+          {listError ? <p className="text-sm text-danger">{listError}</p> : null}
           {list.tickets.length === 0 ? (
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">No tickets</p>
+            <p className="text-sm text-muted">No tickets</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {list.tickets.map((ticket) => (
-                <li key={ticket.id}>
+                <li key={ticket.id} className="flex flex-col items-start gap-1">
                   <Link href={`/tickets/${ticket.id}`} className="text-sm font-medium">
                     {ticket.title}
                   </Link>
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    {statusLabels[ticket.status]}
-                  </p>
+                  <StatusBadge status={ticket.status} />
                 </li>
               ))}
             </ul>
           )}
           <div className="flex gap-2">
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={onFirstPage}
               onClick={() => applyFilters({ page: filters.page - 1 })}
-              className="h-11 flex-1 rounded-full border border-zinc-300 px-5 font-medium disabled:opacity-60 dark:border-zinc-700"
+              className="flex-1"
             >
               Previous
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="secondary"
               disabled={onLastPage}
               onClick={() => applyFilters({ page: filters.page + 1 })}
-              className="h-11 flex-1 rounded-full border border-zinc-300 px-5 font-medium disabled:opacity-60 dark:border-zinc-700"
+              className="flex-1"
             >
               Next
-            </button>
+            </Button>
           </div>
         </div>
         {user.role === 'ADMIN' ? (
           <>
-            <Link
-              href="/summary"
-              className="flex h-11 items-center justify-center rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
-            >
+            <ButtonLink href="/summary" variant="secondary">
               Summary
-            </Link>
-            <Link
-              href="/users"
-              className="flex h-11 items-center justify-center rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
-            >
+            </ButtonLink>
+            <ButtonLink href="/users" variant="secondary">
               Users
-            </Link>
+            </ButtonLink>
           </>
         ) : null}
-        <Link
-          href="/departments"
-          className="flex h-11 items-center justify-center rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
-        >
+        <ButtonLink href="/departments" variant="secondary">
           Departments
-        </Link>
-        <button
-          type="button"
-          onClick={signOut}
-          className="h-11 rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
-        >
+        </ButtonLink>
+        <Button type="button" variant="secondary" onClick={signOut}>
           Sign out
-        </button>
-      </section>
+        </Button>
+      </Card>
     );
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex w-full max-w-sm flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Maintenance tickets
+    <Card className="w-full max-w-sm">
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+          <p className="mt-1 text-sm text-muted">Maintenance tickets</p>
+        </div>
+        <label className="flex flex-col gap-1 text-sm">
+          Email
+          <TextInput
+            required
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Password
+          <TextInput
+            required
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+        {error ? <p className="text-sm text-danger">{error}</p> : null}
+        {listError ? <p className="text-sm text-danger">{listError}</p> : null}
+        <Button type="submit" disabled={pending}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Button>
+        <p className="text-sm text-muted">
+          New here?{' '}
+          <Link href="/register" className="font-medium text-foreground">
+            Register
+          </Link>
         </p>
-      </div>
-      <label className="flex flex-col gap-1 text-sm">
-        Email
-        <input
-          required
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          className={fieldClass}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        Password
-        <input
-          required
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          className={fieldClass}
-        />
-      </label>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {listError ? <p className="text-sm text-red-600">{listError}</p> : null}
-      <button
-        type="submit"
-        disabled={pending}
-        className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-      >
-        {pending ? 'Signing in…' : 'Sign in'}
-      </button>
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        New here?{' '}
-        <Link href="/register" className="font-medium text-foreground">
-          Register
-        </Link>
-      </p>
-    </form>
+      </form>
+    </Card>
   );
 }
