@@ -156,7 +156,7 @@ Base path `/api`. All endpoints need a JWT (`Authorization: Bearer <token>`) exc
 | POST | `/tickets` | Reporter | status = OPEN |
 | GET | `/tickets?status=&priority=&departmentId=&search=&page=1&limit=10` | Any | **Scoped by role**: reporter sees own, technician sees assigned, admin sees all |
 | GET | `/tickets/:id` | Involved users / admin | Includes comments, attachments, history. Not visible -> 404 |
-| PATCH | `/tickets/:id` | Reporter, only while OPEN | Edit title / description / location / priority |
+| PATCH | `/tickets/:id` | Creator or admin, only while OPEN | Creator edits title, description, location, and department. Admin edits department and priority. |
 | PATCH | `/tickets/:id/assign` | Admin | Body `{ assigneeId }`; technician must be in the ticket's department; status -> ASSIGNED |
 | PATCH | `/tickets/:id/status` | Depends on transition | Body `{ status, note? }`; validated against the flow above |
 

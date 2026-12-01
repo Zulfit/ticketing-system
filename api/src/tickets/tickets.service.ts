@@ -8,11 +8,13 @@ import { Role, TicketStatus } from '../generated/prisma/client.js';
 import { AuthUser } from '../auth/auth-user.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AssignTicketDto } from './dto/assign-ticket.dto.js';
+import { CorrectTicketDto } from './dto/correct-ticket.dto.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { TicketListQuery } from './dto/list-tickets.query.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { canComment } from './comment-access.js';
+import { decideCorrection, editableFields } from './ticket-correction.js';
 import { canAdd, canRemove } from './photo-access.js';
 import { readPhotoFile, removePhotoFile, savePhoto } from './photo-files.js';
 import {
@@ -130,6 +132,57 @@ export class TicketsService {
     });
 
     return this.toPublicTicket(ticket, user);
+  }
+
+  async correct(user: AuthUser, id: number, dto: CorrectTicketDto) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        title: true,
+        status: true,
+        departmentId: true,
+        reporter: { select: person },
+        assignee: { select: person },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    const decision = decideCorrection(
+      { status: ticket.status, creatorId: ticket.reporter.id },
+      user,
+      dto,
+    );
+    if (decision.kind === 'empty') {
+      throw new BadRequestException('Nothing to correct');
+    }
+    if (decision.kind === 'not-open') {
+      throw new BadRequestException('Only an open ticket can be corrected');
+    }
+    if (decision.kind === 'forbidden') {
+      throw new ForbiddenException('You cannot change that field');
+    }
+
+    if (decision.patch.departmentId !== undefined) {
+      const department = await this.prisma.department.findUnique({
+        where: { id: decision.patch.departmentId },
+        select: { id: true },
+      });
+      if (!department) {
+        throw new NotFoundException('Department not found');
+      }
+    }
+
+    const updated = await this.prisma.ticket.updateMany({
+      where: { id, status: TicketStatus.OPEN },
+      data: decision.patch,
+    });
+    if (updated.count !== 1) {
+      throw new BadRequestException('Only an open ticket can be corrected');
+    }
+
+    return this.findOne(user, id);
   }
 
   async assign(user: AuthUser, id: number, dto: AssignTicketDto) {
@@ -525,6 +578,10 @@ export class TicketsService {
     return {
       ...rest,
       creator: reporter,
+      editable: editableFields(
+        { status: ticket.status, creatorId: reporter.id },
+        user,
+      ),
       nextAction: nextAction(
         {
           status: ticket.status,
