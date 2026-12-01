@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, useEffect, useState } from 'react';
-import { api, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { api, apiBlob, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
 
 type Person = {
   id: number;
@@ -58,6 +58,18 @@ type CommentThread = {
   canComment: boolean;
 };
 
+type PublicPhoto = {
+  id: number;
+  fileName: string;
+  createdAt: string;
+};
+
+type PhotoList = {
+  photos: PublicPhoto[];
+  canAdd: boolean;
+  canRemove: boolean;
+};
+
 const priorityLabels: Record<Ticket['priority'], string> = {
   LOW: 'Low',
   MEDIUM: 'Medium',
@@ -98,6 +110,11 @@ export function TicketScreen({ id }: { id: string }) {
   const [commentBody, setCommentBody] = useState('');
   const [commentFormError, setCommentFormError] = useState<string | null>(null);
   const [commentPending, setCommentPending] = useState(false);
+  const [photos, setPhotos] = useState<PhotoList | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoFormError, setPhotoFormError] = useState<string | null>(null);
+  const [photoPending, setPhotoPending] = useState(false);
+  const photoForm = useRef<HTMLFormElement>(null);
   const [ready, setReady] = useState(false);
   const [commentTicketId, setCommentTicketId] = useState(id);
   if (commentTicketId !== id) {
@@ -106,6 +123,9 @@ export function TicketScreen({ id }: { id: string }) {
     setCommentError(null);
     setCommentBody('');
     setCommentFormError(null);
+    setPhotos(null);
+    setPhotoError(null);
+    setPhotoFormError(null);
   }
 
   useEffect(() => {
@@ -140,6 +160,21 @@ export function TicketScreen({ id }: { id: string }) {
           }
           setCommentError(
             caught instanceof Error ? caught.message : 'Could not load the comments',
+          );
+        }
+        try {
+          const loadedPhotos = await api<PhotoList>(`/tickets/${id}/photos`);
+          if (ignore) return;
+          setPhotos(loadedPhotos);
+        } catch (caught) {
+          if (ignore) return;
+          if (caught instanceof ApiError && caught.status === 401) {
+            clearToken();
+            router.replace('/');
+            return;
+          }
+          setPhotoError(
+            caught instanceof Error ? caught.message : 'Could not load the photos',
           );
         }
         setReady(true);
@@ -205,6 +240,63 @@ export function TicketScreen({ id }: { id: string }) {
       );
     } finally {
       setStatusPending(false);
+    }
+  }
+
+  async function onPhoto(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ticket) return;
+    const input = new FormData(event.currentTarget).get('photo');
+    if (!(input instanceof File) || input.size === 0) return;
+    setPhotoFormError(null);
+    setPhotoPending(true);
+    try {
+      const body = new FormData();
+      body.append('photo', input);
+      const created = await api<PublicPhoto>(`/tickets/${ticket.id}/photos`, {
+        method: 'POST',
+        body,
+      });
+      setPhotos((current) =>
+        current ? { ...current, photos: [...current.photos, created] } : current,
+      );
+      photoForm.current?.reset();
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearToken();
+        router.replace('/');
+        return;
+      }
+      setPhotoFormError(
+        caught instanceof Error ? caught.message : 'Could not add the photo',
+      );
+    } finally {
+      setPhotoPending(false);
+    }
+  }
+
+  async function onRemovePhoto(photoId: number) {
+    if (!ticket) return;
+    setPhotoFormError(null);
+    setPhotoPending(true);
+    try {
+      await api(`/tickets/${ticket.id}/photos/${photoId}`, { method: 'DELETE' });
+      setPhotos((current) =>
+        current
+          ? { ...current, photos: current.photos.filter((photo) => photo.id !== photoId) }
+          : current,
+      );
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearToken();
+        router.replace('/');
+        return;
+      }
+      setPhotoFormError(
+        caught instanceof Error ? caught.message : 'Could not remove the photo',
+      );
+    } finally {
+      setPhotoPending(false);
     }
   }
 
@@ -334,6 +426,52 @@ export function TicketScreen({ id }: { id: string }) {
         </form>
       ) : null}
       <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-medium">Photos</h2>
+        {photoError ? <p className="text-sm text-red-600">{photoError}</p> : null}
+        <ul className="flex flex-col gap-3">
+          {photos?.photos.map((photo) => (
+            <li key={photo.id} className="flex flex-col gap-2 text-sm">
+              <TicketPhoto ticketId={ticket.id} photo={photo} />
+              <p>{photo.fileName}</p>
+              {photos.canRemove ? (
+                <button
+                  type="button"
+                  disabled={photoPending}
+                  onClick={() => onRemovePhoto(photo.id)}
+                  className="h-11 w-fit rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
+                >
+                  {photoPending ? 'Removing…' : 'Remove'}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {photos?.canAdd ? (
+          <form ref={photoForm} onSubmit={onPhoto} className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              Photo
+              <input
+                name="photo"
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                required
+                className="text-sm"
+              />
+            </label>
+            {photoFormError ? <p className="text-sm text-red-600">{photoFormError}</p> : null}
+            <button
+              type="submit"
+              disabled={photoPending}
+              className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
+            >
+              {photoPending ? 'Uploading…' : 'Add photo'}
+            </button>
+          </form>
+        ) : photoFormError ? (
+          <p className="text-sm text-red-600">{photoFormError}</p>
+        ) : null}
+      </section>
+      <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Comments</h2>
         {commentError ? <p className="text-sm text-red-600">{commentError}</p> : null}
         <ol className="flex flex-col gap-3">
@@ -385,6 +523,64 @@ export function TicketScreen({ id }: { id: string }) {
         </ol>
       </section>
     </article>
+  );
+}
+
+function TicketPhoto({
+  ticketId,
+  photo,
+}: {
+  ticketId: number;
+  photo: PublicPhoto;
+}) {
+  const router = useRouter();
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    let objectUrl: string | null = null;
+
+    apiBlob(`/tickets/${ticketId}/photos/${photo.id}`)
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob);
+        if (ignore) {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = null;
+          return;
+        }
+        setSrc(objectUrl);
+      })
+      .catch((caught) => {
+        if (ignore) return;
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setFailed(true);
+      });
+
+    return () => {
+      ignore = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [photo.id, router, ticketId]);
+
+  if (failed) {
+    return <p className="text-sm text-red-600">Could not load the photo</p>;
+  }
+  if (!src) {
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading photo…</p>;
+  }
+  return (
+    // An img request cannot send the Bearer token stored in localStorage.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={photo.fileName}
+      className="max-h-64 w-full rounded-lg object-contain"
+    />
   );
 }
 

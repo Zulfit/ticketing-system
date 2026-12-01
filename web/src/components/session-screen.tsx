@@ -135,6 +135,9 @@ export function SessionScreen() {
 
   useEffect(() => {
     if (!getToken()) {
+      // The server has no localStorage, so the signed-out screen waits until
+      // after hydration. Setting ready here is the client half of that.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setReady(true);
       return;
     }

@@ -1,13 +1,20 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
   Post,
   Query,
+  StreamableFile,
+  UploadedFile,
+  UseFilters,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '../generated/prisma/client.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -18,6 +25,12 @@ import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { TicketListQuery } from './dto/list-tickets.query.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { TicketsService } from './tickets.service.js';
+import { PhotoSizeFilter } from './photo-size.filter.js';
+import {
+  maxPhotoBytes,
+  parsePhotoUpload,
+  type IncomingPhoto,
+} from './photo-upload.js';
 
 @Controller('tickets')
 export class TicketsController {
@@ -45,7 +58,6 @@ export class TicketsController {
     @Body() dto: UpdateTicketStatusDto,
   ) {
     return this.tickets.changeStatus(user, id, dto);
-    
   }
 
   @Get(':id/comments')
@@ -54,6 +66,44 @@ export class TicketsController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.tickets.comments(user, id);
+  }
+
+  @Get(':id/photos')
+  photos(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.tickets.photos(user, id);
+  }
+
+  @Post(':id/photos')
+  @UseFilters(PhotoSizeFilter)
+  @UseInterceptors(
+    FileInterceptor('photo', { limits: { fileSize: maxPhotoBytes } }),
+  )
+  addPhoto(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: IncomingPhoto | undefined,
+  ) {
+    return this.tickets.addPhoto(user, id, parsePhotoUpload(file));
+  }
+
+  @Get(':id/photos/:photoId')
+  async openPhoto(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('photoId', ParseIntPipe) photoId: number,
+  ): Promise<StreamableFile> {
+    const photo = await this.tickets.openPhoto(user, id, photoId);
+    return new StreamableFile(photo.bytes, { type: photo.contentType });
+  }
+
+  @Delete(':id/photos/:photoId')
+  @HttpCode(204)
+  async removePhoto(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('photoId', ParseIntPipe) photoId: number,
+  ) {
+    await this.tickets.removePhoto(user, id, photoId);
   }
 
   @Post(':id/comments')

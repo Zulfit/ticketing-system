@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,6 +13,13 @@ import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { TicketListQuery } from './dto/list-tickets.query.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { canComment } from './comment-access.js';
+import { canAdd, canRemove } from './photo-access.js';
+import { readPhotoFile, removePhotoFile, savePhoto } from './photo-files.js';
+import {
+  isPhotoKey,
+  type ImageType,
+  type PhotoUpload,
+} from './photo-upload.js';
 import {
   nextAction,
   transitionStatus,
@@ -55,6 +63,18 @@ type PublicComment = {
 type CommentThread = {
   comments: PublicComment[];
   canComment: boolean;
+};
+
+type PublicPhoto = {
+  id: number;
+  fileName: string;
+  createdAt: string;
+};
+
+type PhotoList = {
+  photos: PublicPhoto[];
+  canAdd: boolean;
+  canRemove: boolean;
 };
 
 type StoredTicket = {
@@ -322,6 +342,157 @@ export class TicketsService {
       createdAt: comment.createdAt.toISOString(),
       author: comment.author,
     };
+  }
+
+  async photos(user: AuthUser, id: number): Promise<PhotoList> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        reporter: { select: person },
+        assignee: { select: person },
+        attachments: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true, fileName: true, createdAt: true },
+        },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    return {
+      photos: ticket.attachments.map((photo) => ({
+        id: photo.id,
+        fileName: photo.fileName,
+        createdAt: photo.createdAt.toISOString(),
+      })),
+      canAdd: canAdd(
+        {
+          status: ticket.status,
+          assigneeId: ticket.assignee?.id ?? null,
+        },
+        user,
+      ),
+      canRemove: canRemove(user),
+    };
+  }
+
+  async addPhoto(
+    user: AuthUser,
+    id: number,
+    upload: PhotoUpload,
+  ): Promise<PublicPhoto> {
+    const ticket = await this.loadVisibleTicket(user, id);
+    if (
+      !canAdd(
+        {
+          status: ticket.status,
+          assigneeId: ticket.assignee?.id ?? null,
+        },
+        user,
+      )
+    ) {
+      throw new BadRequestException('This ticket accepts no photo');
+    }
+
+    const key = await savePhoto(upload);
+    try {
+      const photo = await this.prisma.attachment.create({
+        data: {
+          url: key,
+          fileName: upload.fileName,
+          ticketId: id,
+        },
+        select: { id: true, fileName: true, createdAt: true },
+      });
+      return {
+        id: photo.id,
+        fileName: photo.fileName,
+        createdAt: photo.createdAt.toISOString(),
+      };
+    } catch (error) {
+      await removePhotoFile(key);
+      throw error;
+    }
+  }
+
+  async openPhoto(
+    user: AuthUser,
+    ticketId: number,
+    photoId: number,
+  ): Promise<{ bytes: Buffer; contentType: ImageType }> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        reporter: { select: person },
+        assignee: { select: person },
+        attachments: {
+          where: { id: photoId },
+          select: { url: true },
+        },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    const stored = ticket.attachments[0];
+    if (!stored || !isPhotoKey(stored.url)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    const file = await readPhotoFile(stored.url);
+    if (!file) {
+      throw new NotFoundException('Ticket not found');
+    }
+    return file;
+  }
+
+  async removePhoto(user: AuthUser, ticketId: number, photoId: number) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        reporter: { select: person },
+        assignee: { select: person },
+        attachments: {
+          where: { id: photoId },
+          select: { url: true },
+        },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    const stored = ticket.attachments[0];
+    if (!stored) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (!canRemove(user)) {
+      throw new ForbiddenException('Only an admin can remove a photo');
+    }
+    const removed = await this.prisma.attachment.deleteMany({
+      where: { id: photoId, ticketId },
+    });
+    if (removed.count !== 1) {
+      throw new NotFoundException('Ticket not found');
+    }
+    if (isPhotoKey(stored.url)) {
+      await removePhotoFile(stored.url);
+    }
+  }
+
+  private async loadVisibleTicket(user: AuthUser, id: number) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        reporter: { select: person },
+        assignee: { select: person },
+      },
+    });
+    if (!ticket || !canSee(user, ticket)) {
+      throw new NotFoundException('Ticket not found');
+    }
+    return ticket;
   }
 
   async findOne(user: AuthUser, id: number) {
