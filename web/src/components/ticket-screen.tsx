@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { PriorityBadge, StatusBadge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, type ButtonVariant } from '@/components/ui/button';
 import { Select, Textarea, TextInput } from '@/components/ui/fields';
 import { api, apiBlob, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
 import { priorities, priorityLabel, statusLabel } from '@/lib/labels';
@@ -43,6 +43,8 @@ type Ticket = {
   assignee: Person | null;
   department: { id: number; name: string };
   creator: Person;
+  createdAt: string;
+  updatedAt: string;
   editable: EditableFields;
   nextAction: { action: TicketAction; status: TicketStatusName }[];
   history: {
@@ -97,13 +99,16 @@ type EditableFields = {
   priority: boolean;
 };
 
-const actionLabels: Record<StatusAction, { label: string; pendingLabel: string }> = {
-  start: { label: 'Start work', pendingLabel: 'Starting…' },
-  resolve: { label: 'Mark resolved', pendingLabel: 'Resolving…' },
-  close: { label: 'Close', pendingLabel: 'Closing…' },
-  reopen: { label: 'Reopen', pendingLabel: 'Reopening…' },
-  reject: { label: 'Reject', pendingLabel: 'Rejecting…' },
-  return: { label: 'Return to open', pendingLabel: 'Returning…' },
+const actionLabels: Record<
+  StatusAction,
+  { label: string; pendingLabel: string; variant: ButtonVariant }
+> = {
+  start: { label: 'Start work', pendingLabel: 'Starting…', variant: 'primary' },
+  resolve: { label: 'Mark resolved', pendingLabel: 'Resolving…', variant: 'primary' },
+  close: { label: 'Close', pendingLabel: 'Closing…', variant: 'danger' },
+  reopen: { label: 'Reopen', pendingLabel: 'Reopening…', variant: 'secondary' },
+  reject: { label: 'Reject', pendingLabel: 'Rejecting…', variant: 'danger' },
+  return: { label: 'Return to open', pendingLabel: 'Returning…', variant: 'secondary' },
 };
 
 export function TicketScreen({ id }: { id: string }) {
@@ -138,6 +143,8 @@ export function TicketScreen({ id }: { id: string }) {
   const [priority, setPriority] = useState<Ticket['priority']>('MEDIUM');
   const [correctError, setCorrectError] = useState<string | null>(null);
   const [correctPending, setCorrectPending] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState<StatusAction | null>(null);
   const [moveDepartmentId, setMoveDepartmentId] = useState('');
   const [moveAssigneeId, setMoveAssigneeId] = useState('');
   const [moveTechnicians, setMoveTechnicians] = useState<Technician[]>([]);
@@ -157,6 +164,8 @@ export function TicketScreen({ id }: { id: string }) {
     setPhotoFormError(null);
     setCorrectError(null);
     setCorrectPending(false);
+    setEditing(false);
+    setConfirming(null);
     setMoveDepartmentId('');
     setMoveAssigneeId('');
     setMoveTechnicians([]);
@@ -664,27 +673,56 @@ export function TicketScreen({ id }: { id: string }) {
   const departmentChoices =
     departments.length > 0 ? departments : [ticket.department];
 
+  const activity = [
+    ...ticket.history.map((entry) => ({
+      kind: 'history' as const,
+      id: `history-${entry.id}`,
+      at: entry.createdAt,
+      who: entry.changedBy.name,
+      text: historyChange(entry),
+      note: entry.note,
+    })),
+    ...(thread?.comments ?? []).map((comment) => ({
+      kind: 'comment' as const,
+      id: `comment-${comment.id}`,
+      at: comment.createdAt,
+      who: comment.author.name,
+      text: comment.body,
+      note: null,
+    })),
+  ].sort((left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id));
+
   return (
-    <article className="flex w-full max-w-3xl flex-col gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">{ticket.title}</h1>
-      <p>{ticket.description}</p>
-      <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-        <dt className="text-muted">Location</dt>
-        <dd>{ticket.location}</dd>
-        <dt className="text-muted">Department</dt>
-        <dd>{ticket.department.name}</dd>
-        <dt className="text-muted">Priority</dt>
-        <dd>
-          <PriorityBadge priority={ticket.priority} />
-        </dd>
-        <dt className="text-muted">Status</dt>
-        <dd>
+    <article className="flex w-full flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+      <header className="order-1 flex flex-col gap-3 lg:col-start-1">
+        <p className="text-sm text-muted">#{ticket.id}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{ticket.title}</h1>
+        <div className="flex flex-wrap gap-2">
           <StatusBadge status={ticket.status} />
-        </dd>
-        <dt className="text-muted">Assignee</dt>
-        <dd>{ticket.assignee?.name ?? 'No assignee'}</dd>
-      </dl>
-      {canCorrect ? (
+          <PriorityBadge priority={ticket.priority} />
+        </div>
+        <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
+          <dt className="text-muted">Department</dt>
+          <dd>{ticket.department.name}</dd>
+          <dt className="text-muted">Location</dt>
+          <dd>{ticket.location}</dd>
+          <dt className="text-muted">Creator</dt>
+          <dd>{ticket.creator.name}</dd>
+          <dt className="text-muted">Assignee</dt>
+          <dd>{ticket.assignee?.name ?? 'No assignee'}</dd>
+          <dt className="text-muted">Filed</dt>
+          <dd>{formatWhen(ticket.createdAt)}</dd>
+          <dt className="text-muted">Updated</dt>
+          <dd>{formatWhen(ticket.updatedAt)}</dd>
+        </dl>
+        <p>{ticket.description}</p>
+        {canCorrect && !editing ? (
+          <Button type="button" variant="secondary" className="w-fit" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        ) : null}
+      </header>
+      {canCorrect && editing ? (
         <form onSubmit={onCorrect} className="flex flex-col gap-3">
           {ticket.editable.title ? (
             <label className="flex flex-col gap-1 text-sm">
@@ -753,11 +791,23 @@ export function TicketScreen({ id }: { id: string }) {
             </label>
           ) : null}
           {correctError ? <p className="text-sm text-danger">{correctError}</p> : null}
-          <Button type="submit" disabled={correctPending}>
-            {correctPending ? 'Saving…' : 'Save'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={correctPending}>
+              {correctPending ? 'Saving…' : 'Save'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={correctPending}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </Button>
+          </div>
         </form>
       ) : null}
+      <aside className="order-2 flex flex-col gap-4 lg:col-start-2 lg:row-span-2">
+        <h2 className="text-sm font-medium">Actions</h2>
       {canAssign || giving ? (
         <form onSubmit={onAssign} className="flex flex-col gap-3">
           {assignChoices.length === 0 ? (
@@ -854,15 +904,51 @@ export function TicketScreen({ id }: { id: string }) {
               <Button
                 key={action.action}
                 type="button"
+                variant={labels.variant}
                 disabled={pendingAction !== null}
-                onClick={() => onStatus(action)}
+                onClick={() => {
+                  if (action.action === 'reject' || action.action === 'close') {
+                    setConfirming(action.action);
+                    return;
+                  }
+                  void onStatus(action);
+                }}
               >
                 {pendingAction === action.action ? labels.pendingLabel : labels.label}
               </Button>
             );
           })}
+          {confirming ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              <p className="text-sm">
+                {confirming === 'reject' ? 'Reject this ticket?' : 'Close this ticket?'}
+              </p>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={pendingAction !== null}
+                onClick={() => {
+                  const action = statusActions.find((item) => item.action === confirming);
+                  setConfirming(null);
+                  if (action) void onStatus(action);
+                }}
+              >
+                {confirming === 'reject' ? 'Confirm reject' : 'Confirm close'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pendingAction !== null}
+                onClick={() => setConfirming(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : null}
         </form>
       ) : null}
+      </aside>
+      <div className="order-3 flex flex-col gap-6 lg:col-start-1">
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Photos</h2>
         {photoError ? <p className="text-sm text-danger">{photoError}</p> : null}
@@ -906,15 +992,16 @@ export function TicketScreen({ id }: { id: string }) {
         ) : null}
       </section>
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium">Comments</h2>
+        <h2 className="text-sm font-medium">Activity</h2>
         {commentError ? <p className="text-sm text-danger">{commentError}</p> : null}
         <ol className="flex flex-col gap-3">
-          {thread?.comments.map((comment) => (
-            <li key={comment.id} className="text-sm">
-              <p>{comment.body}</p>
+          {activity.map((entry) => (
+            <li key={entry.id} className="text-sm">
+              <p>{entry.text}</p>
               <p className="text-muted">
-                {comment.author.name} · {formatWhen(comment.createdAt)}
+                {entry.who} · {formatWhen(entry.at)}
               </p>
+              {entry.note ? <p className="mt-1">{entry.note}</p> : null}
             </li>
           ))}
         </ol>
@@ -937,20 +1024,7 @@ export function TicketScreen({ id }: { id: string }) {
           </form>
         ) : null}
       </section>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium">History</h2>
-        <ol className="flex flex-col gap-3">
-          {ticket.history.map((entry) => (
-            <li key={entry.id} className="text-sm">
-              <p>{historyChange(entry)}</p>
-              <p className="text-muted">
-                {entry.changedBy.name} · {formatWhen(entry.createdAt)}
-              </p>
-              {entry.note ? <p className="mt-1">{entry.note}</p> : null}
-            </li>
-          ))}
-        </ol>
-      </section>
+      </div>
     </article>
   );
 }
