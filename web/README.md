@@ -17,5 +17,4 @@ Open [http://localhost:3000](http://localhost:3000). The app calls `http://local
 | `npm run build` | Production build |
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
-
-This package has no test script.
+| `npm test` | Vitest component tests in jsdom. The API does not have to be running. |

@@ -1,0 +1,674 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TicketScreen } from './ticket-screen';
+
+const { replace, router } = vi.hoisted(() => {
+  const replace = vi.fn();
+  return { replace, router: { replace } };
+});
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+}));
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children?: ReactNode;
+    className?: string;
+  }) => createElement('a', { href, className }, children),
+}));
+
+const apiOrigin = 'http://localhost:3001/api';
+
+type Person = { id: number; name: string };
+
+type Comment = {
+  id: number;
+  body: string;
+  createdAt: string;
+  author: Person;
+};
+
+type Status = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'REJECTED';
+
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
+
+type Ticket = {
+  id: number;
+  title: string;
+  description: string;
+  location: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  status: Status;
+  assignee: Person | null;
+  department: { id: number; name: string };
+  creator: Person;
+  nextAction: { action: TicketAction; status: Status }[];
+  history: {
+    id: number;
+    fromStatus: Status | null;
+    toStatus: Status;
+    note: string | null;
+    createdAt: string;
+    changedBy: Person;
+  }[];
+};
+
+type User = {
+  id: number;
+  name: string;
+  email: string;
+  role: 'REPORTER' | 'TECHNICIAN' | 'ADMIN';
+  department: { id: number; name: string } | null;
+};
+
+type Photo = {
+  id: number;
+  fileName: string;
+  createdAt: string;
+};
+
+type PhotoList = {
+  photos: Photo[];
+  canAdd: boolean;
+  canRemove: boolean;
+};
+
+const reporter: User = {
+  id: 1,
+  name: 'Riley Reporter',
+  email: 'reporter@example.com',
+  role: 'REPORTER',
+  department: null,
+};
+
+const technician: User = {
+  id: 2,
+  name: 'Taylor Technician',
+  email: 'technician@example.com',
+  role: 'TECHNICIAN',
+  department: { id: 1, name: 'Facilities' },
+};
+
+const admin: User = {
+  id: 3,
+  name: 'Avery Admin',
+  email: 'admin@example.com',
+  role: 'ADMIN',
+  department: null,
+};
+
+const riley: Person = { id: 1, name: 'Riley Reporter' };
+const taylor: Person = { id: 2, name: 'Taylor Technician' };
+
+const stillDripping: Comment = {
+  id: 1,
+  body: 'Still dripping',
+  createdAt: '2026-03-15T06:30:00.000Z',
+  author: riley,
+};
+
+const valveShut: Comment = {
+  id: 2,
+  body: 'The valve is shut',
+  createdAt: '2026-03-15T07:15:00.000Z',
+  author: taylor,
+};
+
+const leakPhoto: Photo = {
+  id: 7,
+  fileName: 'leak.png',
+  createdAt: '2026-03-15T07:00:00.000Z',
+};
+
+const closeOrReopen: Ticket['nextAction'] = [
+  { action: 'close', status: 'CLOSED' },
+  { action: 'reopen', status: 'IN_PROGRESS' },
+];
+
+function ticket(id: number, title: string, overrides: Partial<Ticket> = {}): Ticket {
+  return {
+    id,
+    title,
+    description: 'Water on the floor of the boiler room.',
+    location: 'Boiler room',
+    priority: 'MEDIUM',
+    status: 'OPEN',
+    assignee: null,
+    department: { id: 1, name: 'Facilities' },
+    creator: riley,
+    nextAction: [],
+    history: [
+      {
+        id: 1,
+        fromStatus: null,
+        toStatus: 'OPEN',
+        note: null,
+        createdAt: '2026-03-15T06:00:00.000Z',
+        changedBy: riley,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+const leakingValve = ticket(12, 'Leaking valve');
+const burstPipe = ticket(13, 'Burst pipe');
+
+function localTime(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+type Thread = { comments: Comment[]; canComment: boolean };
+type PostedComment = { ticketId: string; body: string };
+type StatusBody = { status: string; note?: string };
+
+const requested: { path: string; authorization: string | null }[] = [];
+
+function serve(options: {
+  user?: User;
+  tickets?: Record<string, Ticket | Response>;
+  threads?: Record<string, Thread | Response>;
+  photos?: Record<string, PhotoList | Response>;
+  onComment?: (ticketId: string, body: string) => Response;
+  onStatus?: (ticketId: string, body: StatusBody) => Response;
+  onPhoto?: (ticketId: string, file: File) => Response;
+  onRemovePhoto?: (ticketId: string, photoId: string) => Response;
+}) {
+  const posted: PostedComment[] = [];
+  requested.length = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = url.slice(apiOrigin.length);
+      const method = init?.method ?? 'GET';
+      requested.push({
+        path,
+        authorization: new Headers(init?.headers).get('Authorization'),
+      });
+
+      if (path === '/auth/me') return json(options.user ?? reporter);
+
+      const ticketMatch = path.match(/^\/tickets\/([^/]+)$/);
+      if (ticketMatch && method === 'GET') {
+        const found = options.tickets?.[ticketMatch[1]];
+        if (!found) return json({ message: 'Ticket not found' }, 404);
+        return found instanceof Response ? found : json(found);
+      }
+
+      const commentMatch = path.match(/^\/tickets\/([^/]+)\/comments$/);
+      if (commentMatch && method === 'POST') {
+        const body = JSON.parse(String(init?.body)) as { body: string };
+        posted.push({ ticketId: commentMatch[1], body: body.body });
+        return options.onComment
+          ? options.onComment(commentMatch[1], body.body)
+          : json({ message: 'This ticket accepts no new comment' }, 400);
+      }
+      if (commentMatch && method === 'GET') {
+        const thread = options.threads?.[commentMatch[1]];
+        if (!thread) return json({ message: 'Could not load the comments' }, 500);
+        return thread instanceof Response ? thread : json(thread);
+      }
+
+      const photoMatch = path.match(/^\/tickets\/([^/]+)\/photos$/);
+      if (photoMatch && method === 'POST') {
+        const file = init?.body instanceof FormData ? init.body.get('photo') : null;
+        if (!(file instanceof File)) return json({ message: 'Expected a photo' }, 400);
+        return options.onPhoto
+          ? options.onPhoto(photoMatch[1], file)
+          : json({ message: 'This ticket accepts no new photo' }, 400);
+      }
+      if (photoMatch && method === 'GET') {
+        const list = options.photos?.[photoMatch[1]];
+        if (!list) return json({ photos: [], canAdd: false, canRemove: false });
+        return list instanceof Response ? list : json(list);
+      }
+
+      const photoFileMatch = path.match(/^\/tickets\/([^/]+)\/photos\/([^/]+)$/);
+      if (photoFileMatch && method === 'DELETE') {
+        return options.onRemovePhoto
+          ? options.onRemovePhoto(photoFileMatch[1], photoFileMatch[2])
+          : new Response(null, { status: 204 });
+      }
+      if (photoFileMatch && method === 'GET') {
+        return new Response(Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+
+      const statusMatch = path.match(/^\/tickets\/([^/]+)\/status$/);
+      if (statusMatch && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as StatusBody;
+        return options.onStatus
+          ? options.onStatus(statusMatch[1], body)
+          : json({ message: 'That status change is not allowed' }, 400);
+      }
+
+      return json({ message: `Unexpected ${method} ${path}` }, 500);
+    }),
+  );
+  return posted;
+}
+
+function section(name: string) {
+  const heading = screen.getByRole('heading', { name });
+  const found = heading.closest('section');
+  if (!(found instanceof HTMLElement)) throw new Error(`No ${name} section`);
+  return found;
+}
+
+function commentItems() {
+  return within(section('Comments')).getAllByRole('listitem');
+}
+
+function resolvedTicket() {
+  return ticket(12, 'Leaking valve', {
+    status: 'RESOLVED',
+    assignee: taylor,
+    nextAction: closeOrReopen,
+  });
+}
+
+beforeEach(() => {
+  localStorage.setItem('access_token', 'token');
+  replace.mockReset();
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('TicketScreen comments', () => {
+  it('shows the thread above history, oldest first, with the author and the time', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [stillDripping, valveShut], canComment: true } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    const commentsHeading = await screen.findByRole('heading', { name: 'Comments' });
+    const historyHeading = screen.getByRole('heading', { name: 'History' });
+    expect(
+      commentsHeading.compareDocumentPosition(historyHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+
+    const items = commentItems();
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Still dripping');
+    expect(items[0]).toHaveTextContent(`Riley Reporter · ${localTime(stillDripping.createdAt)}`);
+    expect(items[1]).toHaveTextContent('The valve is shut');
+    expect(items[1]).toHaveTextContent(`Taylor Technician · ${localTime(valveShut.createdAt)}`);
+  });
+
+  it('shows the comment form when the ticket still accepts a comment', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [], canComment: true } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('textbox', { name: 'Comment' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Comment' })).toBeEnabled();
+  });
+
+  it('keeps the thread and omits the form when the ticket accepts no new comment', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [stillDripping], canComment: false } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByText('Still dripping')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Comment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
+  });
+
+  it('appends a trimmed comment and clears the field', async () => {
+    const created: Comment = {
+      id: 3,
+      body: 'Still dripping',
+      createdAt: '2026-03-15T08:00:00.000Z',
+      author: riley,
+    };
+    const posted = serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [valveShut], canComment: true } },
+      onComment: () => json(created, 201),
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    const field = await screen.findByRole('textbox', { name: 'Comment' });
+    await user.type(field, '  Still dripping  ');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await waitFor(() => {
+      expect(commentItems()).toHaveLength(2);
+    });
+    const items = commentItems();
+    expect(items[0]).toHaveTextContent('The valve is shut');
+    expect(items[1]).toHaveTextContent('Still dripping');
+    expect(field).toHaveValue('');
+    expect(posted).toEqual([{ ticketId: '12', body: 'Still dripping' }]);
+  });
+
+  it('keeps the typed comment and shows the refusal under the form', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [stillDripping], canComment: true } },
+      onComment: () => json({ message: 'This ticket accepts no new comment' }, 400),
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    const field = await screen.findByRole('textbox', { name: 'Comment' });
+    await user.type(field, 'Too late');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+
+    expect(await screen.findByText('This ticket accepts no new comment')).toBeInTheDocument();
+    expect(field).toHaveValue('Too late');
+    expect(commentItems()).toHaveLength(1);
+  });
+
+  it('shows the error and keeps the ticket when the thread cannot be loaded', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': json({ message: 'Could not load the comments' }, 500) },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
+    expect(screen.getByText('Could not load the comments')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Comment' })).not.toBeInTheDocument();
+  });
+
+  it('returns to sign-in when loading the thread is unauthorized', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': json({ message: 'Unauthorized' }, 401) },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
+    expect(localStorage.getItem('access_token')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Leaking valve' })).not.toBeInTheDocument();
+  });
+
+  it('returns to sign-in when adding a comment is unauthorized', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [], canComment: true } },
+      onComment: () => json({ message: 'Unauthorized' }, 401),
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: 'Comment' }), 'Still dripping');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
+    expect(localStorage.getItem('access_token')).toBeNull();
+  });
+
+  it('shows no comment form when the person cannot see the ticket', async () => {
+    serve({
+      tickets: { '12': json({ message: 'Ticket not found' }, 404) },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByText('You cannot see this ticket.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Comments' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
+  });
+
+  it('drops the previous draft and shows the next ticket thread', async () => {
+    serve({
+      tickets: { '12': leakingValve, '13': burstPipe },
+      threads: {
+        '12': { comments: [stillDripping], canComment: true },
+        '13': { comments: [valveShut], canComment: true },
+      },
+    });
+
+    const view = render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: 'Comment' }), 'Bring a wrench');
+    view.rerender(<TicketScreen id="13" />);
+
+    expect(await screen.findByRole('heading', { name: 'Burst pipe' })).toBeInTheDocument();
+    expect(await screen.findByText('The valve is shut')).toBeInTheDocument();
+    expect(screen.queryByText('Still dripping')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Comment' })).toHaveValue('');
+  });
+});
+
+describe('TicketScreen photos and next action', () => {
+  it('shows the photo, and Close and Reopen, to the creator of a resolved ticket', async () => {
+    serve({
+      tickets: { '12': resolvedTicket() },
+      threads: { '12': { comments: [], canComment: false } },
+      photos: { '12': { photos: [leakPhoto], canAdd: false, canRemove: false } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    const image = await screen.findByRole('img', { name: leakPhoto.fileName });
+    expect(image).toHaveAttribute('src', expect.stringMatching(/^blob:/));
+    expect(within(section('Photos')).getByText(leakPhoto.fileName)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Photos' }).compareDocumentPosition(
+        screen.getByRole('heading', { name: 'Comments' }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+
+    expect(screen.getByText('Resolved')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Note (optional)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add photo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+    expect(request(`/tickets/12/photos/${leakPhoto.id}`)?.authorization).toBe('Bearer token');
+  });
+
+  it('lets the assignee add a photo on a resolved ticket, and hides Close and Reopen', async () => {
+    const added: { ticketId: string; name: string }[] = [];
+    serve({
+      user: technician,
+      tickets: {
+        '12': ticket(12, 'Leaking valve', {
+          status: 'RESOLVED',
+          assignee: taylor,
+          nextAction: [],
+        }),
+      },
+      threads: { '12': { comments: [], canComment: false } },
+      photos: { '12': { photos: [], canAdd: true, canRemove: false } },
+      onPhoto: (ticketId, file) => {
+        added.push({ ticketId, name: file.name });
+        return json(
+          { id: 8, fileName: file.name, createdAt: '2026-03-15T09:00:00.000Z' },
+          201,
+        );
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
+    expect(screen.getByText('Resolved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Note (optional)' })).not.toBeInTheDocument();
+
+    await submitPhoto(user, 'leak.png');
+
+    expect(await screen.findByRole('img', { name: 'leak.png' })).toBeInTheDocument();
+    expect(within(section('Photos')).getByText('leak.png')).toBeInTheDocument();
+    expect(added).toEqual([{ ticketId: '12', name: 'leak.png' }]);
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+  });
+
+  it('shows Close and Reopen to an admin, who can remove a photo', async () => {
+    const removed: string[] = [];
+    serve({
+      user: admin,
+      tickets: { '12': resolvedTicket() },
+      threads: { '12': { comments: [], canComment: false } },
+      photos: { '12': { photos: [leakPhoto], canAdd: false, canRemove: true } },
+      onRemovePhoto: (ticketId, photoId) => {
+        removed.push(`${ticketId}/${photoId}`);
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('img', { name: leakPhoto.fileName })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Add photo' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('img', { name: leakPhoto.fileName })).not.toBeInTheDocument();
+    });
+    expect(within(section('Photos')).queryByText(leakPhoto.fileName)).not.toBeInTheDocument();
+    expect(removed).toEqual([`12/${leakPhoto.id}`]);
+  });
+
+  it('reopens a resolved ticket and shows it back in progress', async () => {
+    const resolved = resolvedTicket();
+    const posted: StatusBody[] = [];
+    serve({
+      tickets: { '12': resolved },
+      threads: { '12': { comments: [], canComment: false } },
+      photos: { '12': { photos: [leakPhoto], canAdd: false, canRemove: false } },
+      onStatus: (_ticketId, body) => {
+        posted.push(body);
+        return json(
+          ticket(12, 'Leaking valve', {
+            status: 'IN_PROGRESS',
+            assignee: taylor,
+            nextAction: [],
+            history: [
+              ...resolved.history,
+              {
+                id: 2,
+                fromStatus: 'RESOLVED',
+                toStatus: 'IN_PROGRESS',
+                note: 'Still wet',
+                createdAt: '2026-03-15T10:00:00.000Z',
+                changedBy: riley,
+              },
+            ],
+          }),
+        );
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Note (optional)' }),
+      '  Still wet  ',
+    );
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+
+    expect(await screen.findByText('In progress')).toBeInTheDocument();
+    expect(screen.getByText('Resolved to In progress')).toBeInTheDocument();
+    expect(screen.getByText('Still wet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Note (optional)' })).not.toBeInTheDocument();
+    expect(posted).toEqual([{ status: 'IN_PROGRESS', note: 'Still wet' }]);
+  });
+
+  it('shows the ticket when the photos cannot be loaded', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [stillDripping], canComment: true } },
+      photos: { '12': json({ message: 'Could not load the photos' }, 500) },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
+    expect(screen.getByText('Could not load the photos')).toBeInTheDocument();
+    expect(screen.getByText('Still dripping')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add photo' })).not.toBeInTheDocument();
+  });
+
+  it('returns to sign-in when loading the photos is unauthorized', async () => {
+    serve({
+      tickets: { '12': leakingValve },
+      threads: { '12': { comments: [], canComment: true } },
+      photos: { '12': json({ message: 'Unauthorized' }, 401) },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/'));
+    expect(localStorage.getItem('access_token')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Leaking valve' })).not.toBeInTheDocument();
+  });
+});
+
+function request(path: string) {
+  return requested.find((entry) => entry.path === path);
+}
+
+// jsdom reports a required file input as empty after a file is chosen, and FormData
+// copies that file with size 0, so the screen treats it as no photo. This submits
+// the chosen file the way Add photo does in a browser.
+async function submitPhoto(user: ReturnType<typeof userEvent.setup>, fileName: string) {
+  const input = screen.getByLabelText('Photo') as HTMLInputElement;
+  await user.upload(input, new File(['leak'], fileName, { type: 'image/png' }));
+  const chosen = input.files?.[0];
+  if (!chosen) throw new Error('No photo chosen');
+  const photo: File = chosen;
+  input.required = false;
+  const Original = window.FormData;
+  window.FormData = class extends Original {
+    constructor(form?: HTMLFormElement) {
+      super(form);
+      if (form === input.form) this.set(input.name, photo, photo.name);
+    }
+  };
+  try {
+    await user.click(screen.getByRole('button', { name: 'Add photo' }));
+  } finally {
+    window.FormData = Original;
+  }
+}
