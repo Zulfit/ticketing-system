@@ -310,6 +310,14 @@ export function SessionScreen() {
             </button>
           </div>
         </div>
+        {user.role === 'ADMIN' ? (
+          <Link
+            href="/summary"
+            className="flex h-11 items-center justify-center rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
+          >
+            Summary
+          </Link>
+        ) : null}
         <Link
           href="/departments"
           className="flex h-11 items-center justify-center rounded-full border border-zinc-300 px-5 font-medium dark:border-zinc-700"
