@@ -206,13 +206,24 @@ describe('SessionScreen tickets', () => {
     expect(screen.queryByRole('button', { name: /Rejected/ })).not.toBeInTheDocument();
   });
 
+  it('says the filter is empty when a chosen status has no tickets', async () => {
+    serve([]);
+    const user = userEvent.setup();
+    render(<SessionScreen role="ADMIN" onUnauthorized={vi.fn()} />);
+
+    expect(await screen.findByText('No tickets in this view.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '1 Open' }));
+    expect(screen.getByText('This filter is empty.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'File a ticket' })).not.toBeInTheDocument();
+  });
+
   it('shows a loading state until the counts arrive', async () => {
     const { releaseCounts } = serve([leak], { delayCounts: true });
     render(<SessionScreen role="REPORTER" onUnauthorized={vi.fn()} />);
 
-    expect(await screen.findByText('Loading counts…')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading counts' })).toBeInTheDocument();
     releaseCounts();
     expect(await screen.findByRole('button', { name: '1 Open' })).toBeInTheDocument();
-    expect(screen.queryByText('Loading counts…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading counts' })).not.toBeInTheDocument();
   });
 });

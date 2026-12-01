@@ -5,6 +5,8 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { PriorityBadge, StatusBadge } from '@/components/ui/badge';
 import { Button, type ButtonVariant } from '@/components/ui/button';
 import { Select, Textarea, TextInput } from '@/components/ui/fields';
+import { TicketSkeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/toaster';
 import { api, apiBlob, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
 import { priorities, priorityLabel, statusLabel } from '@/lib/labels';
 
@@ -111,8 +113,18 @@ const actionLabels: Record<
   return: { label: 'Return to open', pendingLabel: 'Returning…', variant: 'secondary' },
 };
 
+const statusToast: Record<StatusAction, string> = {
+  start: 'Started work',
+  resolve: 'Marked the ticket resolved',
+  close: 'Closed the ticket',
+  reopen: 'Reopened the ticket',
+  reject: 'Rejected the ticket',
+  return: 'Returned the ticket to open',
+};
+
 export function TicketScreen({ id }: { id: string }) {
   const router = useRouter();
+  const toast = useToast();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [technicians, setTechnicians] = useState<Technician[]>([]);
@@ -145,6 +157,7 @@ export function TicketScreen({ id }: { id: string }) {
   const [correctPending, setCorrectPending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState<StatusAction | null>(null);
+  const [confirmingPhoto, setConfirmingPhoto] = useState<number | null>(null);
   const [moveDepartmentId, setMoveDepartmentId] = useState('');
   const [moveAssigneeId, setMoveAssigneeId] = useState('');
   const [moveTechnicians, setMoveTechnicians] = useState<Technician[]>([]);
@@ -294,6 +307,11 @@ export function TicketScreen({ id }: { id: string }) {
         body: JSON.stringify({ assigneeId: Number(assigneeId) }),
       });
       setTicket(updated);
+      toast(
+        ticket.nextAction.some((item) => item.action === 'reassign')
+          ? 'Gave the ticket to another technician'
+          : 'Assigned the ticket',
+      );
       setAssigneeId('');
       try {
         const loadedThread = await api<CommentThread>(`/tickets/${ticket.id}/comments`);
@@ -379,6 +397,7 @@ export function TicketScreen({ id }: { id: string }) {
       });
       moveRequest.current += 1;
       setTicket(updated);
+      toast('Moved the ticket');
       setMoveDepartmentId('');
       setMoveAssigneeId('');
       setMoveTechnicians([]);
@@ -423,7 +442,7 @@ export function TicketScreen({ id }: { id: string }) {
     }
   }
 
-  async function onStatus(action: Ticket['nextAction'][number]) {
+  async function onStatus(action: { action: StatusAction; status: TicketStatusName }) {
     if (!ticket) return;
     setStatusError(null);
     setPendingAction(action.action);
@@ -437,6 +456,7 @@ export function TicketScreen({ id }: { id: string }) {
         }),
       });
       setTicket(updated);
+      toast(statusToast[action.action]);
       setNote('');
       if (updated.editable.department && departments.length === 0) {
         try {
@@ -525,6 +545,7 @@ export function TicketScreen({ id }: { id: string }) {
         current ? { ...current, photos: [...current.photos, created] } : current,
       );
       photoForm.current?.reset();
+      toast('Added the photo');
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         clearToken();
@@ -550,6 +571,8 @@ export function TicketScreen({ id }: { id: string }) {
           ? { ...current, photos: current.photos.filter((photo) => photo.id !== photoId) }
           : current,
       );
+      setConfirmingPhoto(null);
+      toast('Removed the photo');
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         clearToken();
@@ -578,6 +601,7 @@ export function TicketScreen({ id }: { id: string }) {
         current ? { ...current, comments: [...current.comments, created] } : current,
       );
       setCommentBody('');
+      toast('Added the comment');
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         clearToken();
@@ -620,6 +644,8 @@ export function TicketScreen({ id }: { id: string }) {
       setLocation(updated.location);
       setDepartmentId(String(updated.department.id));
       setPriority(updated.priority);
+      setEditing(false);
+      toast('Saved the ticket');
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         clearToken();
@@ -635,7 +661,7 @@ export function TicketScreen({ id }: { id: string }) {
   }
 
   if (!ready) {
-    return <p className="text-sm text-muted">Loading…</p>;
+    return <TicketSkeleton />;
   }
 
   if (hidden || !ticket) {
@@ -790,7 +816,7 @@ export function TicketScreen({ id }: { id: string }) {
               </Select>
             </label>
           ) : null}
-          {correctError ? <p className="text-sm text-danger">{correctError}</p> : null}
+          {correctError ? <p role="alert" className="text-sm text-danger">{correctError}</p> : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={correctPending}>
               {correctPending ? 'Saving…' : 'Save'}
@@ -829,7 +855,7 @@ export function TicketScreen({ id }: { id: string }) {
               </Select>
             </label>
           )}
-          {assignError ? <p className="text-sm text-danger">{assignError}</p> : null}
+          {assignError ? <p role="alert" className="text-sm text-danger">{assignError}</p> : null}
           {assignChoices.length > 0 ? (
             <Button type="submit" disabled={pending}>
               {pending ? assignPendingLabel : assignButtonLabel}
@@ -876,7 +902,7 @@ export function TicketScreen({ id }: { id: string }) {
               </Select>
             </label>
           ) : null}
-          {moveError ? <p className="text-sm text-danger">{moveError}</p> : null}
+          {moveError ? <p role="alert" className="text-sm text-danger">{moveError}</p> : null}
           {moveTechnicians.length > 0 ? (
             <Button type="submit" disabled={movePending}>
               {movePending ? 'Moving…' : 'Move'}
@@ -897,7 +923,7 @@ export function TicketScreen({ id }: { id: string }) {
               rows={3}
             />
           </label>
-          {statusError ? <p className="text-sm text-danger">{statusError}</p> : null}
+          {statusError ? <p role="alert" className="text-sm text-danger">{statusError}</p> : null}
           {statusActions.map((action) => {
             const labels = actionLabels[action.action];
             return (
@@ -951,21 +977,46 @@ export function TicketScreen({ id }: { id: string }) {
       <div className="order-3 flex flex-col gap-6 lg:col-start-1">
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Photos</h2>
-        {photoError ? <p className="text-sm text-danger">{photoError}</p> : null}
+        {photoError ? <p role="alert" className="text-sm text-danger">{photoError}</p> : null}
         <ul className="flex flex-col gap-3">
           {photos?.photos.map((photo) => (
             <li key={photo.id} className="flex flex-col gap-2 text-sm">
               <TicketPhoto ticketId={ticket.id} photo={photo} />
               <p>{photo.fileName}</p>
               {photos.canRemove ? (
-                <Button
-                  type="button"
-                  disabled={photoPending}
-                  onClick={() => onRemovePhoto(photo.id)}
-                  className="w-fit"
-                >
-                  {photoPending ? 'Removing…' : 'Remove'}
-                </Button>
+                confirmingPhoto === photo.id ? (
+                  <div className="flex flex-col gap-2">
+                    <p>Remove this photo?</p>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      className="w-fit"
+                      disabled={photoPending}
+                      onClick={() => onRemovePhoto(photo.id)}
+                    >
+                      {photoPending ? 'Removing…' : 'Confirm remove'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-fit"
+                      disabled={photoPending}
+                      onClick={() => setConfirmingPhoto(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    disabled={photoPending}
+                    onClick={() => setConfirmingPhoto(photo.id)}
+                    className="w-fit"
+                  >
+                    Remove
+                  </Button>
+                )
               ) : null}
             </li>
           ))}
@@ -982,18 +1033,18 @@ export function TicketScreen({ id }: { id: string }) {
                 className="text-sm"
               />
             </label>
-            {photoFormError ? <p className="text-sm text-danger">{photoFormError}</p> : null}
+            {photoFormError ? <p role="alert" className="text-sm text-danger">{photoFormError}</p> : null}
             <Button type="submit" disabled={photoPending}>
               {photoPending ? 'Uploading…' : 'Add photo'}
             </Button>
           </form>
         ) : photoFormError ? (
-          <p className="text-sm text-danger">{photoFormError}</p>
+          <p role="alert" className="text-sm text-danger">{photoFormError}</p>
         ) : null}
       </section>
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium">Activity</h2>
-        {commentError ? <p className="text-sm text-danger">{commentError}</p> : null}
+        {commentError ? <p role="alert" className="text-sm text-danger">{commentError}</p> : null}
         <ol className="flex flex-col gap-3">
           {activity.map((entry) => (
             <li key={entry.id} className="text-sm">
@@ -1016,7 +1067,7 @@ export function TicketScreen({ id }: { id: string }) {
               />
             </label>
             {commentFormError ? (
-              <p className="text-sm text-danger">{commentFormError}</p>
+              <p role="alert" className="text-sm text-danger">{commentFormError}</p>
             ) : null}
             <Button type="submit" disabled={commentPending}>
               {commentPending ? 'Commenting…' : 'Comment'}
@@ -1071,7 +1122,7 @@ function TicketPhoto({
   }, [photo.id, router, ticketId]);
 
   if (failed) {
-    return <p className="text-sm text-danger">Could not load the photo</p>;
+    return <p role="alert" className="text-sm text-danger">Could not load the photo</p>;
   }
   if (!src) {
     return <p className="text-sm text-muted">Loading photo…</p>;

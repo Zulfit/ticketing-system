@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/fields';
+import { useToast } from '@/components/ui/toaster';
 import {
   ApiError,
   api,
@@ -47,6 +48,7 @@ function isUnauthorized(caught: unknown) {
 
 export function UsersScreen() {
   const router = useRouter();
+  const toast = useToast();
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [people, setPeople] = useState<DirectoryUser[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -128,6 +130,7 @@ export function UsersScreen() {
         method: 'PATCH',
         body: JSON.stringify(body),
       });
+      toast('Saved the role');
       await load();
     } catch (caught) {
       if (isUnauthorized(caught)) {
@@ -151,7 +154,7 @@ export function UsersScreen() {
     <section className="flex w-full max-w-3xl flex-col gap-6">
       <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
 
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 
       {admin ? (
         <ul className="flex flex-col gap-6">

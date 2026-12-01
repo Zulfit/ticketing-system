@@ -632,6 +632,8 @@ describe('TicketScreen photos and next action', () => {
     expect(screen.queryByRole('button', { name: 'Add photo' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.getByText('Remove this photo?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('img', { name: leakPhoto.fileName })).not.toBeInTheDocument();
