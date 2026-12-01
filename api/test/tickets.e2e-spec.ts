@@ -88,6 +88,13 @@ describe('Tickets', () => {
       assignee: null,
       resolvedAt: null,
       nextAction: [],
+      editable: {
+        title: true,
+        description: true,
+        location: true,
+        department: true,
+        priority: false,
+      },
       department: { id: facilities.id, name: 'Facilities' },
       creator: { id: me.body.id, name: 'Riley Reporter' },
       history: [
@@ -246,13 +253,28 @@ describe('Tickets', () => {
       .send({ email: 'admin@example.com', password: 'password' })
       .expect(200);
 
-    for (const token of [reporterToken, admin.body.access_token as string]) {
-      const seen = await request(app.getHttpServer())
-        .get(`/api/tickets/${created.body.id}`)
-        .set('Authorization', `Bearer ${token}`)
-        .expect(200);
+    const creatorSeen = await request(app.getHttpServer())
+      .get(`/api/tickets/${created.body.id}`)
+      .set('Authorization', `Bearer ${reporterToken}`)
+      .expect(200);
+    expect(creatorSeen.body).toEqual(created.body);
 
-      expect(seen.body).toEqual(created.body);
+    const adminSeen = await request(app.getHttpServer())
+      .get(`/api/tickets/${created.body.id}`)
+      .set('Authorization', `Bearer ${admin.body.access_token}`)
+      .expect(200);
+    expect(adminSeen.body).toEqual({
+      ...created.body,
+      editable: {
+        title: false,
+        description: false,
+        location: false,
+        department: true,
+        priority: true,
+      },
+    });
+
+    for (const seen of [creatorSeen, adminSeen]) {
       expect(seen.body.history).toEqual([
         {
           id: expect.any(Number),
@@ -2600,6 +2622,178 @@ describe('Tickets', () => {
       .set('Authorization', `Bearer ${technician.token}`)
       .expect(200);
     expect(listed.body.photos).toHaveLength(1);
+  });
+
+  it('lets the creator correct an open ticket and keeps the priority', async () => {
+    const { reporter, ticket } = await filedTicket(app);
+    const departments = await request(app.getHttpServer())
+      .get('/api/departments')
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    const electrical = departments.body.find(
+      (department: { name: string }) => department.name === 'Electrical',
+    );
+
+    const corrected = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({
+        title: 'Burst pipe',
+        description: 'Water across the floor',
+        location: 'Block B',
+        departmentId: electrical.id,
+      })
+      .expect(200);
+
+    expect(corrected.body).toMatchObject({
+      title: 'Burst pipe',
+      description: 'Water across the floor',
+      location: 'Block B',
+      priority: 'MEDIUM',
+      status: 'OPEN',
+      department: { id: electrical.id, name: 'Electrical' },
+      editable: {
+        title: true,
+        description: true,
+        location: true,
+        department: true,
+        priority: false,
+      },
+    });
+
+    const seen = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(seen.body).toEqual(corrected.body);
+  });
+
+  it('refuses a creator who sends a priority, and writes nothing', async () => {
+    const { reporter, ticket } = await filedTicket(app);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ title: 'Burst pipe', priority: 'HIGH' })
+      .expect(403);
+
+    const seen = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(seen.body.title).toBe('Leaking tap');
+    expect(seen.body.priority).toBe('MEDIUM');
+  });
+
+  it('hides a correction from another reporter', async () => {
+    const { ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .send({
+        name: 'Other Reporter',
+        email: 'other.reporter@example.com',
+        password: 'password',
+      })
+      .expect(201);
+    const other = await signIn(app, 'other.reporter@example.com');
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({ title: 'Burst pipe' })
+      .expect(404);
+  });
+
+  it('lets an admin set the priority and the department while the ticket is open', async () => {
+    const { admin, facilities, ticket } = await filedTicket(app);
+    const departments = await request(app.getHttpServer())
+      .get('/api/departments')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    const electrical = departments.body.find(
+      (department: { name: string }) => department.name === 'Electrical',
+    );
+
+    const prioritized = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ priority: 'URGENT' })
+      .expect(200);
+    expect(prioritized.body).toMatchObject({
+      priority: 'URGENT',
+      department: { id: facilities.id, name: 'Facilities' },
+      editable: {
+        title: false,
+        description: false,
+        location: false,
+        department: true,
+        priority: true,
+      },
+    });
+
+    const moved = await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ departmentId: electrical.id })
+      .expect(200);
+    expect(moved.body).toMatchObject({
+      priority: 'URGENT',
+      department: { id: electrical.id, name: 'Electrical' },
+    });
+  });
+
+  it('refuses an admin edit of the title', async () => {
+    const { admin, ticket } = await filedTicket(app);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ title: 'Burst pipe' })
+      .expect(403);
+
+    const seen = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(seen.body.title).toBe('Leaking tap');
+  });
+
+  it('refuses a correction once the ticket has an assignee', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({ title: 'Burst pipe' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ priority: 'HIGH' })
+      .expect(400);
+
+    const seen = await request(app.getHttpServer())
+      .get(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(seen.body.title).toBe('Leaking tap');
+    expect(seen.body.priority).toBe('MEDIUM');
+    expect(seen.body.status).toBe('ASSIGNED');
+  });
+
+  it('refuses an empty correction', async () => {
+    const { reporter, ticket } = await filedTicket(app);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}`)
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .send({})
+      .expect(400);
   });
 });
 
