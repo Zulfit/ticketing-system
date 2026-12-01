@@ -1,4 +1,5 @@
 import { cn } from '@/components/ui/cn';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { Role, TicketStatus } from '@/lib/api';
 import { statusLabel } from '@/lib/labels';
 
@@ -26,9 +27,12 @@ export function WorkTiles({
 }) {
   if (!counts) {
     return (
-      <p className="text-sm text-muted" aria-busy="true">
-        Loading counts…
-      </p>
+      <div role="status" aria-busy="true" aria-label="Loading counts" className="flex flex-wrap gap-2">
+        <Skeleton className="h-20 w-28" />
+        <Skeleton className="h-20 w-28" />
+        <Skeleton className="h-20 w-28" />
+        <Skeleton className="h-20 w-28" />
+      </div>
     );
   }
 

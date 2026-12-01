@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { AppShell } from '@/components/app-shell';
 import { TicketScreen } from '@/components/ticket-screen';
+import { TicketSkeleton } from '@/components/ui/skeleton';
 
 export default function TicketPage({
   params,
@@ -8,7 +9,7 @@ export default function TicketPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+    <Suspense fallback={<TicketSkeleton />}>
       <AppShell>
         <TicketLoader params={params} />
       </AppShell>

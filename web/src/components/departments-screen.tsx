@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, TextInput } from '@/components/ui/fields';
+import { useToast } from '@/components/ui/toaster';
 import { api, clearToken, CurrentUser, getToken } from '@/lib/api';
 
 type Department = {
@@ -24,6 +25,7 @@ type Removal = {
 
 export function DepartmentsScreen() {
   const router = useRouter();
+  const toast = useToast();
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [ready, setReady] = useState(false);
@@ -32,6 +34,7 @@ export function DepartmentsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [removal, setRemoval] = useState<Removal | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   async function load() {
     const [current, list] = await Promise.all([
@@ -83,6 +86,7 @@ export function DepartmentsScreen() {
         body: JSON.stringify({ name }),
       });
       setName('');
+      toast('Added the department');
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not add department');
@@ -98,6 +102,7 @@ export function DepartmentsScreen() {
       const technicians = await api<Technician[]>(
         `/users?role=TECHNICIAN&departmentId=${department.id}`,
       );
+      setConfirmDelete(false);
       setRemoval({ department, technicians, choices: {} });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not delete department');
@@ -110,9 +115,13 @@ export function DepartmentsScreen() {
     event.preventDefault();
     if (!removal) return;
     setError(null);
-    setPending(true);
+    let technicians: {
+      userId: number;
+      role: 'REPORTER' | 'TECHNICIAN' | 'ADMIN';
+      departmentId?: number;
+    }[];
     try {
-      const technicians = removal.technicians.map((technician) => {
+      technicians = removal.technicians.map((technician) => {
         const choice = removal.choices[technician.id] ?? '';
         if (choice === 'REPORTER' || choice === 'ADMIN') {
           return { userId: technician.id, role: choice };
@@ -128,10 +137,22 @@ export function DepartmentsScreen() {
           `Choose a department or role for ${technician.name}`,
         );
       });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not delete department');
+      return;
+    }
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setPending(true);
+    try {
       await api(`/departments/${removal.department.id}`, {
         method: 'DELETE',
         body: JSON.stringify({ technicians }),
       });
+      toast('Deleted the department');
+      setConfirmDelete(false);
       setRemoval(null);
       await load();
     } catch (caught) {
@@ -150,6 +171,7 @@ export function DepartmentsScreen() {
         method: 'PATCH',
         body: JSON.stringify({ name: drafts[id] }),
       });
+      toast('Renamed the department');
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not rename department');
@@ -180,7 +202,7 @@ export function DepartmentsScreen() {
         </form>
       ) : null}
 
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 
       {admin && removal ? (
         <form onSubmit={deleteDepartment} className="flex flex-col gap-3">
@@ -226,7 +248,7 @@ export function DepartmentsScreen() {
             ))
           )}
           <Button type="submit" variant="danger" disabled={pending}>
-            Delete department
+            {confirmDelete ? 'Confirm delete' : 'Delete department'}
           </Button>
           <Button type="button" variant="secondary" disabled={pending} onClick={() => setRemoval(null)}>
             Cancel

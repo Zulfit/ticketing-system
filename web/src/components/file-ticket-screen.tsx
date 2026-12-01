@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, Textarea, TextInput } from '@/components/ui/fields';
+import { useToast } from '@/components/ui/toaster';
 import { api, ApiError, clearToken, CurrentUser, getToken } from '@/lib/api';
 
 type Department = {
@@ -17,6 +18,7 @@ type Ticket = {
 
 export function FileTicketScreen() {
   const router = useRouter();
+  const toast = useToast();
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [ready, setReady] = useState(false);
@@ -71,6 +73,7 @@ export function FileTicketScreen() {
           departmentId: Number(departmentId),
         }),
       });
+      toast('Filed the ticket');
       router.push(`/tickets/${created.id}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not file the ticket');
@@ -86,7 +89,7 @@ export function FileTicketScreen() {
     return (
       <section className="flex w-full max-w-md flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">File a ticket</h1>
-        <p className="text-sm text-danger">{error ?? 'Could not load the form'}</p>
+        <p role="alert" className="text-sm text-danger">{error ?? 'Could not load the form'}</p>
       </section>
     );
   }
@@ -140,7 +143,7 @@ export function FileTicketScreen() {
           ))}
         </Select>
       </label>
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       <Button type="submit" disabled={pending}>
         {pending ? 'Filing…' : 'File ticket'}
       </Button>

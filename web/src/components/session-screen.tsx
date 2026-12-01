@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ListedTicket, TicketList } from '@/components/ticket-list';
 import { Button } from '@/components/ui/button';
 import { Select, TextInput } from '@/components/ui/fields';
+import { WorkSkeleton } from '@/components/ui/skeleton';
 import { StatusCounts, WorkTiles } from '@/components/work-tiles';
 import { ApiError, api, Role } from '@/lib/api';
 import { priorities, priorityLabels, statusLabels } from '@/lib/labels';
@@ -161,7 +162,7 @@ export function SessionScreen({
   }
 
   if (!ready) {
-    return <p className="text-sm text-muted">Loading…</p>;
+    return <WorkSkeleton />;
   }
 
   const onFirstPage = filters.page <= 1;
@@ -170,7 +171,7 @@ export function SessionScreen({
   return (
     <section className="flex w-full flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">My Work</h1>
-      {countsError ? <p className="text-sm text-danger">{countsError}</p> : null}
+      {countsError ? <p role="alert" className="text-sm text-danger">{countsError}</p> : null}
       <WorkTiles role={role} counts={counts} status={filters.status} onSelect={chooseTile} />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -247,8 +248,18 @@ export function SessionScreen({
         <p className="text-sm text-muted">
           {list.total} {list.total === 1 ? 'ticket' : 'tickets'}
         </p>
-        {listError ? <p className="text-sm text-danger">{listError}</p> : null}
-        <TicketList tickets={list.tickets} view={view} role={role} />
+        {listError ? <p role="alert" className="text-sm text-danger">{listError}</p> : null}
+        <TicketList
+          tickets={list.tickets}
+          view={view}
+          role={role}
+          filtered={
+            filters.status !== '' ||
+            filters.priority !== '' ||
+            filters.departmentId !== '' ||
+            filters.search.trim() !== ''
+          }
+        />
         <div className="flex gap-2">
           <Button
             type="button"

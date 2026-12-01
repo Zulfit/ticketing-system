@@ -129,6 +129,7 @@ describe('DepartmentsScreen', () => {
       'department:2',
     );
     await user.click(screen.getByRole('button', { name: 'Delete department' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     expect(
       await screen.findByRole('textbox', { name: 'Rename IT' }),
@@ -158,6 +159,7 @@ describe('DepartmentsScreen', () => {
       'REPORTER',
     );
     await user.click(screen.getByRole('button', { name: 'Delete department' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() => {
       expect(
@@ -190,6 +192,7 @@ describe('DepartmentsScreen', () => {
       'department:2',
     );
     await user.click(screen.getByRole('button', { name: 'Delete department' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     expect(
       await screen.findByText('A ticket still points at this department'),

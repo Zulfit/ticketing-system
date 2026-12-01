@@ -23,11 +23,13 @@ export function TicketList({
   tickets,
   view,
   role,
+  filtered = false,
   now,
 }: {
   tickets: ListedTicket[];
   view: 'cards' | 'table';
   role: Role;
+  filtered?: boolean;
   now?: number;
 }) {
   const [renderedAt] = useState(() => Date.now());
@@ -35,8 +37,8 @@ export function TicketList({
   if (tickets.length === 0) {
     return (
       <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-border px-4 py-6">
-        <p>No tickets in this view.</p>
-        {role === 'REPORTER' ? (
+        <p>{filtered ? 'This filter is empty.' : 'No tickets in this view.'}</p>
+        {!filtered && role === 'REPORTER' ? (
           <ButtonLink href="/tickets/new">File a ticket</ButtonLink>
         ) : null}
       </div>
