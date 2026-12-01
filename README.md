@@ -148,11 +148,12 @@ npm run test:e2e
 From `web/`:
 
 ```bash
+npm test
 npm run lint
 npm run build
 ```
 
-The web package has no test script.
+`npm test` runs the Vitest component tests in jsdom. They do not need the API or Postgres. `npm run lint` runs ESLint. `npm run build` is the production build.
 
 ## How it was built
 
