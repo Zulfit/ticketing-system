@@ -13,8 +13,14 @@ export type TicketTransition = {
 };
 
 export type NextAction = {
-  action: 'start' | 'resolve' | 'close' | 'reopen';
+  action: 'start' | 'resolve' | 'close' | 'reopen' | 'reassign';
   status: TicketStatus;
+};
+
+export type Reassignment = {
+  status: TicketStatus;
+  assigneeId: number;
+  resolvedAt: null;
 };
 
 export type StatusChange = {
@@ -35,6 +41,12 @@ const assigneeOnly = (ticket: TicketTransition, actor: TicketActor) =>
 
 const creatorOrAdmin = (ticket: TicketTransition, actor: TicketActor) =>
   actor.role === Role.ADMIN || ticket.creatorId === actor.userId;
+
+const giveable = new Set<TicketStatus>([
+  TicketStatus.ASSIGNED,
+  TicketStatus.IN_PROGRESS,
+  TicketStatus.RESOLVED,
+]);
 
 const steps: Partial<Record<TicketStatus, readonly Step[]>> = {
   [TicketStatus.ASSIGNED]: [
@@ -78,6 +90,33 @@ export function transitionToAssigned(from: TicketStatus): TicketStatus {
   return TicketStatus.ASSIGNED;
 }
 
+export function reassign(
+  ticket: TicketTransition,
+  actor: TicketActor,
+  assigneeId: number,
+): Reassignment {
+  if (actor.role !== Role.ADMIN) {
+    throw new ForbiddenException(
+      'Only an admin can give this ticket to another technician',
+    );
+  }
+  if (!giveable.has(ticket.status)) {
+    throw new BadRequestException(
+      'A closed or rejected ticket cannot be given to someone else',
+    );
+  }
+  if (assigneeId === ticket.assigneeId) {
+    throw new BadRequestException(
+      'Choose a different technician in the same department',
+    );
+  }
+  return {
+    status: TicketStatus.ASSIGNED,
+    assigneeId,
+    resolvedAt: null,
+  };
+}
+
 export function transitionStatus(
   ticket: TicketTransition,
   actor: TicketActor,
@@ -103,7 +142,11 @@ export function nextAction(
   ticket: TicketTransition,
   actor: TicketActor,
 ): NextAction[] {
-  return (steps[ticket.status] ?? [])
+  const actions = (steps[ticket.status] ?? [])
     .filter((step) => step.allowed(ticket, actor))
     .map((step) => ({ action: step.action, status: step.to }));
+  if (actor.role === Role.ADMIN && giveable.has(ticket.status)) {
+    actions.push({ action: 'reassign', status: TicketStatus.ASSIGNED });
+  }
+  return actions;
 }
