@@ -18,7 +18,7 @@ type TicketStatusName =
   | 'CLOSED'
   | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
 
 type Ticket = {
   id: number;
@@ -30,7 +30,7 @@ type Ticket = {
   assignee: Person | null;
   department: { id: number; name: string };
   creator: Person;
-  nextAction: { action: TicketAction; status: TicketStatusName } | null;
+  nextAction: { action: TicketAction; status: TicketStatusName }[];
   history: {
     id: number;
     fromStatus: Ticket['status'] | null;
@@ -90,6 +90,7 @@ const actionLabels: Record<TicketAction, { label: string; pendingLabel: string }
   start: { label: 'Start work', pendingLabel: 'Starting…' },
   resolve: { label: 'Mark resolved', pendingLabel: 'Resolving…' },
   close: { label: 'Close', pendingLabel: 'Closing…' },
+  reopen: { label: 'Reopen', pendingLabel: 'Reopening…' },
 };
 
 export function TicketScreen({ id }: { id: string }) {
@@ -104,7 +105,7 @@ export function TicketScreen({ id }: { id: string }) {
   const [note, setNote] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [statusPending, setStatusPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<TicketAction | null>(null);
   const [thread, setThread] = useState<CommentThread | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [commentBody, setCommentBody] = useState('');
@@ -217,12 +218,10 @@ export function TicketScreen({ id }: { id: string }) {
     }
   }
 
-  async function onStatus(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ticket?.nextAction) return;
-    const action = ticket.nextAction;
+  async function onStatus(action: Ticket['nextAction'][number]) {
+    if (!ticket) return;
     setStatusError(null);
-    setStatusPending(true);
+    setPendingAction(action.action);
     try {
       const trimmed = note.trim();
       const updated = await api<Ticket>(`/tickets/${ticket.id}/status`, {
@@ -234,12 +233,40 @@ export function TicketScreen({ id }: { id: string }) {
       });
       setTicket(updated);
       setNote('');
+      try {
+        const loadedThread = await api<CommentThread>(`/tickets/${ticket.id}/comments`);
+        setThread(loadedThread);
+        setCommentError(null);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setCommentError(
+          caught instanceof Error ? caught.message : 'Could not load the comments',
+        );
+      }
+      try {
+        const loadedPhotos = await api<PhotoList>(`/tickets/${ticket.id}/photos`);
+        setPhotos(loadedPhotos);
+        setPhotoError(null);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setPhotoError(
+          caught instanceof Error ? caught.message : 'Could not load the photos',
+        );
+      }
     } catch (caught) {
       setStatusError(
         caught instanceof Error ? caught.message : 'Could not update the ticket',
       );
     } finally {
-      setStatusPending(false);
+      setPendingAction(null);
     }
   }
 
@@ -345,7 +372,6 @@ export function TicketScreen({ id }: { id: string }) {
   }
 
   const canAssign = user?.role === 'ADMIN' && ticket.status === 'OPEN';
-  const action = ticket.nextAction ? actionLabels[ticket.nextAction.action] : null;
 
   return (
     <article className="flex w-full max-w-md flex-col gap-4">
@@ -404,8 +430,11 @@ export function TicketScreen({ id }: { id: string }) {
           ) : null}
         </form>
       ) : null}
-      {action ? (
-        <form onSubmit={onStatus} className="flex flex-col gap-3">
+      {ticket.nextAction.length > 0 ? (
+        <form
+          onSubmit={(event) => event.preventDefault()}
+          className="flex flex-col gap-3"
+        >
           <label className="flex flex-col gap-1 text-sm">
             Note (optional)
             <textarea
@@ -416,13 +445,20 @@ export function TicketScreen({ id }: { id: string }) {
             />
           </label>
           {statusError ? <p className="text-sm text-red-600">{statusError}</p> : null}
-          <button
-            type="submit"
-            disabled={statusPending}
-            className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
-          >
-            {statusPending ? action.pendingLabel : action.label}
-          </button>
+          {ticket.nextAction.map((action) => {
+            const labels = actionLabels[action.action];
+            return (
+              <button
+                key={action.action}
+                type="button"
+                disabled={pendingAction !== null}
+                onClick={() => onStatus(action)}
+                className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
+              >
+                {pendingAction === action.action ? labels.pendingLabel : labels.label}
+              </button>
+            );
+          })}
         </form>
       ) : null}
       <section className="flex flex-col gap-3">
