@@ -738,11 +738,13 @@ export function TicketScreen({ id }: { id: string }) {
               className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
             >
               <option value="">Choose a department</option>
-              {departments.map((department) => (
-                <option key={department.id} value={department.id}>
-                  {department.name}
-                </option>
-              ))}
+              {departments
+                .filter((department) => department.id !== ticket.department.id)
+                .map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
             </select>
           </label>
           {moveDepartmentId && moveTechniciansReady && moveTechnicians.length === 0 ? (

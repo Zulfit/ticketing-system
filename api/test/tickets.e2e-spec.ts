@@ -2990,6 +2990,40 @@ describe('Tickets', () => {
       });
     });
 
+    it('refuses to move a ticket into the department it is already in', async () => {
+      const { technician, admin, facilities, ticket } = await filedTicket(app);
+      const colleague = await makeTechnician(app, {
+        name: 'Sam Facilities',
+        email: 'sam.facilities@example.com',
+        departmentId: facilities.id,
+      });
+
+      await request(app.getHttpServer())
+        .patch(`/api/tickets/${ticket.id}/assign`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ assigneeId: technician.user.id })
+        .expect(200);
+
+      const before = await request(app.getHttpServer())
+        .get(`/api/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200);
+
+      for (const assigneeId of [technician.user.id, colleague.id]) {
+        await request(app.getHttpServer())
+          .patch(`/api/tickets/${ticket.id}/move`)
+          .set('Authorization', `Bearer ${admin.token}`)
+          .send({ departmentId: facilities.id, assigneeId })
+          .expect(400);
+      }
+
+      const after = await request(app.getHttpServer())
+        .get(`/api/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200);
+      expect(after.body).toEqual(before.body);
+    });
+
     it('refuses a technician who is not in the new department', async () => {
       const { technician, admin, facilities, ticket } = await filedTicket(app);
       const itDepartment = await departmentNamed(app, admin.token, 'IT');

@@ -235,6 +235,7 @@ export class TicketsService {
       where: { id },
       select: {
         status: true,
+        departmentId: true,
         reporter: { select: person },
         assignee: { select: person },
       },
@@ -257,6 +258,9 @@ export class TicketsService {
     });
     if (!department) {
       throw new NotFoundException('Department not found');
+    }
+    if (department.id === ticket.departmentId) {
+      throw new BadRequestException('Move the ticket to another department');
     }
 
     const assignee = await this.prisma.user.findUnique({

@@ -799,7 +799,9 @@ describe('TicketScreen correction', () => {
     render(<TicketScreen id="12" />);
     const user = userEvent.setup();
 
-    expect(await screen.findByRole('combobox', { name: 'New department' })).toBeInTheDocument();
+    const newDepartment = await screen.findByRole('combobox', { name: 'New department' });
+    expect(within(newDepartment).getByRole('option', { name: 'Electrical' })).toBeInTheDocument();
+    expect(within(newDepartment).queryByRole('option', { name: 'Facilities' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Technician' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
 
