@@ -71,7 +71,7 @@ export function HomeScreen() {
 
   return (
     <AppShell user={user} onSignOut={leave}>
-      <SessionScreen onUnauthorized={leave} />
+      <SessionScreen role={user.role} onUnauthorized={leave} />
     </AppShell>
   );
 }

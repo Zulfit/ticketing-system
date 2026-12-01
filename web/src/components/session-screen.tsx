@@ -1,21 +1,18 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { StatusBadge } from '@/components/ui/badge';
+import { ListedTicket, TicketList } from '@/components/ticket-list';
 import { Button } from '@/components/ui/button';
 import { Select, TextInput } from '@/components/ui/fields';
-import { ApiError, api, TicketStatus } from '@/lib/api';
+import { ApiError, api, Role } from '@/lib/api';
 import { priorities, priorityLabels, statusLabels } from '@/lib/labels';
 
-type TicketSummary = {
-  id: number;
-  title: string;
-  status: TicketStatus;
-};
+type TicketView = 'cards' | 'table';
+
+const viewKey = 'ticket-view';
 
 type TicketListPage = {
-  tickets: TicketSummary[];
+  tickets: ListedTicket[];
   total: number;
 };
 
@@ -62,11 +59,23 @@ function errorText(caught: unknown, fallback: string) {
   return caught instanceof Error ? caught.message : fallback;
 }
 
-export function SessionScreen({ onUnauthorized }: { onUnauthorized: () => void }) {
+function storedView(): TicketView {
+  if (typeof localStorage === 'undefined') return 'cards';
+  return localStorage.getItem(viewKey) === 'table' ? 'table' : 'cards';
+}
+
+export function SessionScreen({
+  role,
+  onUnauthorized,
+}: {
+  role: Role;
+  onUnauthorized: () => void;
+}) {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [filters, setFilters] = useState<ListFilters>(emptyFilters);
   const [list, setList] = useState<TicketListPage>({ tickets: [], total: 0 });
   const [ready, setReady] = useState(false);
+  const [view, setView] = useState<TicketView>(storedView);
   const [listError, setListError] = useState<string | null>(null);
   const requestId = useRef(0);
   const onUnauthorizedRef = useRef(onUnauthorized);
@@ -126,6 +135,11 @@ export function SessionScreen({ onUnauthorized }: { onUnauthorized: () => void }
     void loadList(next);
   }
 
+  function chooseView(next: TicketView) {
+    setView(next);
+    localStorage.setItem(viewKey, next);
+  }
+
   if (!ready) {
     return <p className="text-sm text-muted">Loading…</p>;
   }
@@ -134,10 +148,30 @@ export function SessionScreen({ onUnauthorized }: { onUnauthorized: () => void }
   const onLastPage = filters.page * pageLimit >= list.total;
 
   return (
-    <section className="flex w-full max-w-3xl flex-col gap-4">
+    <section className="flex w-full flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">My Work</h1>
-      <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">Tickets</h2>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-medium">Tickets</h2>
+          <div className="flex gap-2" role="group" aria-label="Ticket view">
+            <Button
+              type="button"
+              variant={view === 'cards' ? 'primary' : 'secondary'}
+              aria-pressed={view === 'cards'}
+              onClick={() => chooseView('cards')}
+            >
+              Cards
+            </Button>
+            <Button
+              type="button"
+              variant={view === 'table' ? 'primary' : 'secondary'}
+              aria-pressed={view === 'table'}
+              onClick={() => chooseView('table')}
+            >
+              Table
+            </Button>
+          </div>
+        </div>
         <label className="flex flex-col gap-1 text-sm">
           Search
           <TextInput
@@ -192,20 +226,7 @@ export function SessionScreen({ onUnauthorized }: { onUnauthorized: () => void }
           {list.total} {list.total === 1 ? 'ticket' : 'tickets'}
         </p>
         {listError ? <p className="text-sm text-danger">{listError}</p> : null}
-        {list.tickets.length === 0 ? (
-          <p className="text-sm text-muted">No tickets</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {list.tickets.map((ticket) => (
-              <li key={ticket.id} className="flex flex-col items-start gap-1">
-                <Link href={`/tickets/${ticket.id}`} className="text-sm font-medium">
-                  {ticket.title}
-                </Link>
-                <StatusBadge status={ticket.status} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <TicketList tickets={list.tickets} view={view} role={role} />
         <div className="flex gap-2">
           <Button
             type="button"
