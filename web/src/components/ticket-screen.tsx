@@ -18,7 +18,7 @@ type TicketStatusName =
   | 'CLOSED'
   | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'move';
 
 type Ticket = {
   id: number;
@@ -107,6 +107,7 @@ const actionLabels: Record<TicketAction, { label: string; pendingLabel: string }
   resolve: { label: 'Mark resolved', pendingLabel: 'Resolving…' },
   close: { label: 'Close', pendingLabel: 'Closing…' },
   reopen: { label: 'Reopen', pendingLabel: 'Reopening…' },
+  move: { label: 'Move', pendingLabel: 'Moving…' },
 };
 
 export function TicketScreen({ id }: { id: string }) {
@@ -141,6 +142,13 @@ export function TicketScreen({ id }: { id: string }) {
   const [priority, setPriority] = useState<Ticket['priority']>('MEDIUM');
   const [correctError, setCorrectError] = useState<string | null>(null);
   const [correctPending, setCorrectPending] = useState(false);
+  const [moveDepartmentId, setMoveDepartmentId] = useState('');
+  const [moveAssigneeId, setMoveAssigneeId] = useState('');
+  const [moveTechnicians, setMoveTechnicians] = useState<Technician[]>([]);
+  const [moveTechniciansReady, setMoveTechniciansReady] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [movePending, setMovePending] = useState(false);
+  const moveRequest = useRef(0);
   const [commentTicketId, setCommentTicketId] = useState(id);
   if (commentTicketId !== id) {
     setCommentTicketId(id);
@@ -153,6 +161,12 @@ export function TicketScreen({ id }: { id: string }) {
     setPhotoFormError(null);
     setCorrectError(null);
     setCorrectPending(false);
+    setMoveDepartmentId('');
+    setMoveAssigneeId('');
+    setMoveTechnicians([]);
+    setMoveTechniciansReady(false);
+    setMoveError(null);
+    setMovePending(false);
   }
 
   useEffect(() => {
@@ -172,7 +186,10 @@ export function TicketScreen({ id }: { id: string }) {
         setLocation(loaded.location);
         setDepartmentId(String(loaded.department.id));
         setPriority(loaded.priority);
-        if (loaded.editable.department) {
+        if (
+          loaded.editable.department ||
+          loaded.nextAction.some((action) => action.action === 'move')
+        ) {
           try {
             const list = await api<Department[]>('/departments');
             if (ignore) return;
@@ -184,9 +201,12 @@ export function TicketScreen({ id }: { id: string }) {
               router.replace('/');
               return;
             }
-            setCorrectError(
-              caught instanceof Error ? caught.message : 'Could not load the departments',
-            );
+            const message =
+              caught instanceof Error ? caught.message : 'Could not load the departments';
+            if (loaded.editable.department) setCorrectError(message);
+            if (loaded.nextAction.some((action) => action.action === 'move')) {
+              setMoveError(message);
+            }
           }
         }
         if (current.role === 'ADMIN' && loaded.status === 'OPEN') {
@@ -249,6 +269,12 @@ export function TicketScreen({ id }: { id: string }) {
     };
   }, [id, router]);
 
+  useEffect(() => {
+    return () => {
+      moveRequest.current += 1;
+    };
+  }, [id]);
+
   async function onAssign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ticket) return;
@@ -263,6 +289,94 @@ export function TicketScreen({ id }: { id: string }) {
     } catch (caught) {
       setAssignError(caught instanceof Error ? caught.message : 'Could not assign the ticket');
       setPending(false);
+    }
+  }
+
+  async function onMoveDepartment(value: string) {
+    setMoveDepartmentId(value);
+    setMoveAssigneeId('');
+    setMoveTechnicians([]);
+    setMoveTechniciansReady(false);
+    setMoveError(null);
+    if (!value) return;
+    const requestId = ++moveRequest.current;
+    try {
+      const people = await api<Technician[]>(
+        `/users?role=TECHNICIAN&departmentId=${value}`,
+      );
+      if (moveRequest.current !== requestId) return;
+      setMoveTechnicians(people);
+      setMoveTechniciansReady(true);
+    } catch (caught) {
+      if (moveRequest.current !== requestId) return;
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearToken();
+        router.replace('/');
+        return;
+      }
+      setMoveError(
+        caught instanceof Error ? caught.message : 'Could not load the technicians',
+      );
+      setMoveTechniciansReady(true);
+    }
+  }
+
+  async function onMove(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ticket) return;
+    setMoveError(null);
+    setMovePending(true);
+    try {
+      const updated = await api<Ticket>(`/tickets/${ticket.id}/move`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          departmentId: Number(moveDepartmentId),
+          assigneeId: Number(moveAssigneeId),
+        }),
+      });
+      moveRequest.current += 1;
+      setTicket(updated);
+      setMoveDepartmentId('');
+      setMoveAssigneeId('');
+      setMoveTechnicians([]);
+      setMoveTechniciansReady(false);
+      try {
+        const loadedThread = await api<CommentThread>(`/tickets/${ticket.id}/comments`);
+        setThread(loadedThread);
+        setCommentError(null);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setCommentError(
+          caught instanceof Error ? caught.message : 'Could not load the comments',
+        );
+      }
+      try {
+        const loadedPhotos = await api<PhotoList>(`/tickets/${ticket.id}/photos`);
+        setPhotos(loadedPhotos);
+        setPhotoError(null);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          clearToken();
+          router.replace('/');
+          return;
+        }
+        setPhotoError(
+          caught instanceof Error ? caught.message : 'Could not load the photos',
+        );
+      }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        clearToken();
+        router.replace('/');
+        return;
+      }
+      setMoveError(caught instanceof Error ? caught.message : 'Could not move the ticket');
+    } finally {
+      setMovePending(false);
     }
   }
 
@@ -462,6 +576,8 @@ export function TicketScreen({ id }: { id: string }) {
   }
 
   const canAssign = user?.role === 'ADMIN' && ticket.status === 'OPEN';
+  const canMove = ticket.nextAction.some((action) => action.action === 'move');
+  const statusActions = ticket.nextAction.filter((action) => action.action !== 'move');
   const canCorrect =
     ticket.editable.title ||
     ticket.editable.description ||
@@ -611,7 +727,58 @@ export function TicketScreen({ id }: { id: string }) {
           ) : null}
         </form>
       ) : null}
-      {ticket.nextAction.length > 0 ? (
+      {canMove ? (
+        <form onSubmit={onMove} className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-sm">
+            New department
+            <select
+              required
+              value={moveDepartmentId}
+              onChange={(event) => onMoveDepartment(event.target.value)}
+              className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+            >
+              <option value="">Choose a department</option>
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {moveDepartmentId && moveTechniciansReady && moveTechnicians.length === 0 ? (
+            <p className="text-sm">No technician in this department.</p>
+          ) : null}
+          {moveDepartmentId && moveTechniciansReady && moveTechnicians.length > 0 ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Technician
+              <select
+                required
+                value={moveAssigneeId}
+                onChange={(event) => setMoveAssigneeId(event.target.value)}
+                className="h-11 rounded-lg border border-zinc-300 bg-transparent px-3 dark:border-zinc-700"
+              >
+                <option value="">Choose a technician</option>
+                {moveTechnicians.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {moveError ? <p className="text-sm text-red-600">{moveError}</p> : null}
+          {moveTechnicians.length > 0 ? (
+            <button
+              type="submit"
+              disabled={movePending}
+              className="h-11 rounded-full bg-foreground px-5 font-medium text-background disabled:opacity-60"
+            >
+              {movePending ? 'Moving…' : 'Move'}
+            </button>
+          ) : null}
+        </form>
+      ) : null}
+      {statusActions.length > 0 ? (
         <form
           onSubmit={(event) => event.preventDefault()}
           className="flex flex-col gap-3"
@@ -626,7 +793,7 @@ export function TicketScreen({ id }: { id: string }) {
             />
           </label>
           {statusError ? <p className="text-sm text-red-600">{statusError}</p> : null}
-          {ticket.nextAction.map((action) => {
+          {statusActions.map((action) => {
             const labels = actionLabels[action.action];
             return (
               <button

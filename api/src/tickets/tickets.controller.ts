@@ -20,6 +20,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { AssignTicketDto } from './dto/assign-ticket.dto.js';
+import { MoveTicketDto } from './dto/move-ticket.dto.js';
 import { CorrectTicketDto } from './dto/correct-ticket.dto.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
@@ -50,6 +51,16 @@ export class TicketsController {
     @Body() dto: AssignTicketDto,
   ) {
     return this.tickets.assign(user, id, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @Patch(':id/move')
+  move(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: MoveTicketDto,
+  ) {
+    return this.tickets.move(user, id, dto);
   }
 
   @Patch(':id/status')

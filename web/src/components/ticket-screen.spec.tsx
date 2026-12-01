@@ -38,7 +38,7 @@ type Comment = {
 
 type Status = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'REJECTED';
 
-type TicketAction = 'start' | 'resolve' | 'close' | 'reopen';
+type TicketAction = 'start' | 'resolve' | 'close' | 'reopen' | 'move';
 
 type Ticket = {
   id: number;
@@ -193,6 +193,7 @@ function json(body: unknown, status = 200) {
 type Thread = { comments: Comment[]; canComment: boolean };
 type PostedComment = { ticketId: string; body: string };
 type StatusBody = { status: string; note?: string };
+type MoveBody = { departmentId: number; assigneeId: number };
 type CorrectionBody = {
   title?: string;
   description?: string;
@@ -210,6 +211,8 @@ function serve(options: {
   photos?: Record<string, PhotoList | Response>;
   onComment?: (ticketId: string, body: string) => Response;
   onStatus?: (ticketId: string, body: StatusBody) => Response;
+  onMove?: (ticketId: string, body: MoveBody) => Response;
+  onUsers?: (path: string) => Response;
   onCorrect?: (ticketId: string, body: CorrectionBody) => Response;
   onPhoto?: (ticketId: string, file: File) => Response;
   onRemovePhoto?: (ticketId: string, photoId: string) => Response;
@@ -234,7 +237,9 @@ function serve(options: {
           { id: 2, name: 'Electrical' },
         ]);
       }
-      if (path.startsWith('/users') && method === 'GET') return json([]);
+      if (path.startsWith('/users') && method === 'GET') {
+        return options.onUsers ? options.onUsers(path) : json([]);
+      }
 
       const ticketMatch = path.match(/^\/tickets\/([^/]+)$/);
       if (ticketMatch && method === 'GET') {
@@ -288,6 +293,14 @@ function serve(options: {
           status: 200,
           headers: { 'Content-Type': 'image/png' },
         });
+      }
+
+      const moveMatch = path.match(/^\/tickets\/([^/]+)\/move$/);
+      if (moveMatch && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body)) as MoveBody;
+        return options.onMove
+          ? options.onMove(moveMatch[1], body)
+          : json({ message: 'That ticket cannot be moved' }, 400);
       }
 
       const statusMatch = path.match(/^\/tickets\/([^/]+)\/status$/);
@@ -739,6 +752,82 @@ describe('TicketScreen correction', () => {
 
     expect(await screen.findByRole('heading', { name: 'Leaking valve' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('moves the ticket when the admin names the new department and a technician', async () => {
+    const sam = { id: 9, name: 'Sam Electrical' };
+    const assigned = ticket(12, 'Leaking valve', {
+      status: 'ASSIGNED',
+      assignee: taylor,
+      nextAction: [{ action: 'move', status: 'ASSIGNED' }],
+    });
+    let sent: MoveBody | undefined;
+    const users: string[] = [];
+    serve({
+      user: admin,
+      tickets: { '12': assigned },
+      threads: { '12': { comments: [], canComment: true } },
+      onUsers: (path) => {
+        users.push(path);
+        if (path.includes('departmentId=2')) return json([sam]);
+        return json([{ id: taylor.id, name: taylor.name }]);
+      },
+      onMove: (_ticketId, body) => {
+        sent = body;
+        return json(
+          ticket(12, 'Leaking valve', {
+            status: 'ASSIGNED',
+            assignee: sam,
+            department: { id: 2, name: 'Electrical' },
+            nextAction: [{ action: 'move', status: 'ASSIGNED' }],
+            history: [
+              ...assigned.history,
+              {
+                id: 2,
+                fromStatus: 'ASSIGNED',
+                toStatus: 'ASSIGNED',
+                note: null,
+                createdAt: '2026-03-15T11:00:00.000Z',
+                changedBy: { id: admin.id, name: admin.name },
+              },
+            ],
+          }),
+        );
+      },
+    });
+
+    render(<TicketScreen id="12" />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('combobox', { name: 'New department' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Technician' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'New department' }), '2');
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Technician' }), '9');
+    expect(screen.getByRole('option', { name: 'Sam Electrical' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Taylor Technician' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+
+    expect(await screen.findByText('Assigned to Assigned')).toBeInTheDocument();
+    expect(screen.getByText('Department').nextElementSibling).toHaveTextContent('Electrical');
+    expect(screen.getByText('Assignee').nextElementSibling).toHaveTextContent('Sam Electrical');
+    expect(sent).toEqual({ departmentId: 2, assigneeId: 9 });
+    expect(users).toEqual(['/users?role=TECHNICIAN&departmentId=2']);
+  });
+
+  it('hides the move control when the ticket offers no move', async () => {
+    serve({
+      user: admin,
+      tickets: { '12': ticket(12, 'Leaking valve', { editable: adminFields }) },
+      threads: { '12': { comments: [], canComment: false } },
+    });
+
+    render(<TicketScreen id="12" />);
+
+    expect(await screen.findByRole('combobox', { name: 'Department' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'New department' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
   });
 
   it('saves the creator fields and shows the new title', async () => {

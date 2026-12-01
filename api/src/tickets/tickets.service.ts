@@ -8,6 +8,7 @@ import { Role, TicketStatus } from '../generated/prisma/client.js';
 import { AuthUser } from '../auth/auth-user.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AssignTicketDto } from './dto/assign-ticket.dto.js';
+import { MoveTicketDto } from './dto/move-ticket.dto.js';
 import { CorrectTicketDto } from './dto/correct-ticket.dto.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
@@ -24,6 +25,7 @@ import {
 } from './photo-upload.js';
 import {
   nextAction,
+  transitionMove,
   transitionStatus,
   transitionToAssigned,
 } from './ticket-status.js';
@@ -223,6 +225,79 @@ export class TicketsService {
         },
       },
       select: ticketSelect,
+    });
+
+    return this.toPublicTicket(updated, user);
+  }
+
+  async move(user: AuthUser, id: number, dto: MoveTicketDto) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        reporter: { select: person },
+        assignee: { select: person },
+      },
+    });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    const change = transitionMove(
+      {
+        status: ticket.status,
+        assigneeId: ticket.assignee?.id ?? null,
+        creatorId: ticket.reporter.id,
+      },
+      user,
+    );
+
+    const department = await this.prisma.department.findUnique({
+      where: { id: dto.departmentId },
+      select: { id: true },
+    });
+    if (!department) {
+      throw new NotFoundException('Department not found');
+    }
+
+    const assignee = await this.prisma.user.findUnique({
+      where: { id: dto.assigneeId },
+      select: { role: true, departmentId: true },
+    });
+    if (
+      !assignee ||
+      assignee.role !== Role.TECHNICIAN ||
+      assignee.departmentId !== dto.departmentId
+    ) {
+      throw new BadRequestException(
+        'Assignee must be a technician in the new department',
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.ticket.updateMany({
+        where: { id, status: ticket.status },
+        data: {
+          departmentId: dto.departmentId,
+          assigneeId: dto.assigneeId,
+          status: change.status,
+          resolvedAt: change.resolvedAt,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new BadRequestException('That ticket cannot be moved');
+      }
+      await tx.statusHistory.create({
+        data: {
+          ticketId: id,
+          fromStatus: ticket.status,
+          toStatus: change.status,
+          changedById: user.userId,
+        },
+      });
+      return tx.ticket.findUniqueOrThrow({
+        where: { id },
+        select: ticketSelect,
+      });
     });
 
     return this.toPublicTicket(updated, user);
