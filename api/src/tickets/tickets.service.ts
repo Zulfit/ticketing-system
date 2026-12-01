@@ -41,6 +41,8 @@ const ticketSelect = {
   priority: true,
   status: true,
   resolvedAt: true,
+  createdAt: true,
+  updatedAt: true,
   assignee: { select: person },
   department: { select: { id: true, name: true } },
   reporter: { select: person },
@@ -91,6 +93,8 @@ type StoredTicket = {
   priority: string;
   status: TicketStatus;
   resolvedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
   assignee: Person | null;
   department: { id: number; name: string };
   reporter: Person;
@@ -702,9 +706,11 @@ export class TicketsService {
     });
     const byId = new Map(people.map((someone) => [someone.id, someone]));
 
-    const { reporter, history, ...rest } = ticket;
+    const { reporter, history, createdAt, updatedAt, ...rest } = ticket;
     return {
       ...rest,
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
       creator: reporter,
       editable: editableFields(
         { status: ticket.status, creatorId: reporter.id },

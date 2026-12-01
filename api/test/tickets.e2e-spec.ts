@@ -87,6 +87,8 @@ describe('Tickets', () => {
       status: 'OPEN',
       assignee: null,
       resolvedAt: null,
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
       nextAction: [],
       editable: {
         title: true,
@@ -111,6 +113,8 @@ describe('Tickets', () => {
     expect(Number.isNaN(Date.parse(created.body.history[0].createdAt))).toBe(
       false,
     );
+    expect(Number.isNaN(Date.parse(created.body.createdAt))).toBe(false);
+    expect(Number.isNaN(Date.parse(created.body.updatedAt))).toBe(false);
   });
 
   it('keeps medium priority when the reporter tries to set one', async () => {

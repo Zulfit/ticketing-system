@@ -60,7 +60,18 @@ function serve() {
       if (path === '/departments') return json([{ id: 1, name: 'Facilities' }]);
       if (path.startsWith('/tickets')) {
         return json({
-          tickets: [{ id: 1, title: 'Leaking pipe under the pantry sink', status: 'OPEN' }],
+          tickets: [
+            {
+              id: 1,
+              title: 'Leaking pipe under the pantry sink',
+              status: 'OPEN',
+              priority: 'HIGH',
+              department: { id: 1, name: 'Facilities' },
+              creator: { id: 1, name: 'Riley Reporter' },
+              assignee: null,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
           total: 1,
         });
       }
