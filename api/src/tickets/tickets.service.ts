@@ -747,6 +747,10 @@ function canSee(
   ticket: { reporter: Person; assignee: Person | null },
 ) {
   if (user.role === Role.ADMIN) return true;
-  if (ticket.reporter.id === user.userId) return true;
-  return ticket.assignee?.id === user.userId;
+  if (user.role === Role.TECHNICIAN) {
+    return ticket.assignee?.id === user.userId;
+  }
+  return (
+    ticket.reporter.id === user.userId || ticket.assignee?.id === user.userId
+  );
 }

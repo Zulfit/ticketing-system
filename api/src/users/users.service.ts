@@ -3,9 +3,19 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, PrismaClient, Role } from '../generated/prisma/client.js';
+import {
+  Prisma,
+  PrismaClient,
+  Role,
+  TicketStatus,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ListUsersQuery } from './dto/list-users.query.js';
+import {
+  decideMembership,
+  membershipRefusalMessage,
+  type MembershipPatch,
+} from './membership.js';
 
 const publicUser = {
   id: true,
@@ -14,11 +24,6 @@ const publicUser = {
   role: true,
   department: { select: { id: true, name: true } },
 } as const;
-
-export type RoleChange = {
-  role: Role;
-  departmentId?: number | null;
-};
 
 type RoleChangeClient = Prisma.TransactionClient | PrismaClient;
 
@@ -37,50 +42,68 @@ export class UsersService {
     });
   }
 
-  // A technician has one department. A reporter or an admin has none.
+  // The admin route and deleting a department both change a role here.
   async changeRole(
     userId: number,
-    change: RoleChange,
+    patch: MembershipPatch,
     db: RoleChangeClient = this.prisma,
   ) {
-    const departmentId = await departmentForRole(change, db);
-    try {
-      return await db.user.update({
-        where: { id: userId },
-        data: { role: change.role, departmentId },
-        select: publicUser,
-      });
-    } catch (error) {
-      if (isMissingRecord(error)) {
-        throw new NotFoundException('User not found');
-      }
-      throw error;
+    if (db === this.prisma) {
+      return this.prisma.$transaction((tx) =>
+        applyRoleChange(userId, patch, tx),
+      );
+    }
+    return applyRoleChange(userId, patch, db);
+  }
+}
+
+async function applyRoleChange(
+  userId: number,
+  patch: MembershipPatch,
+  db: RoleChangeClient,
+) {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { role: true, departmentId: true },
+  });
+  if (!user) {
+    throw new NotFoundException('User not found');
+  }
+
+  const liveTickets = await db.ticket.count({
+    where: {
+      assigneeId: userId,
+      status: {
+        in: [
+          TicketStatus.ASSIGNED,
+          TicketStatus.IN_PROGRESS,
+          TicketStatus.RESOLVED,
+        ],
+      },
+    },
+  });
+  const decision = decideMembership(user, patch, liveTickets > 0);
+  if (decision.kind === 'refuse') {
+    throw new BadRequestException(membershipRefusalMessage(decision.reason));
+  }
+
+  const departmentId =
+    decision.membership.role === Role.TECHNICIAN
+      ? decision.membership.departmentId
+      : null;
+  if (departmentId !== null) {
+    const department = await db.department.findUnique({
+      where: { id: departmentId },
+      select: { id: true },
+    });
+    if (!department) {
+      throw new NotFoundException('Department not found');
     }
   }
-}
 
-async function departmentForRole(change: RoleChange, db: RoleChangeClient) {
-  if (change.role !== Role.TECHNICIAN) {
-    return null;
-  }
-  if (change.departmentId == null) {
-    throw new BadRequestException('A technician must have a department');
-  }
-  const department = await db.department.findUnique({
-    where: { id: change.departmentId },
-    select: { id: true },
+  return db.user.update({
+    where: { id: userId },
+    data: { role: decision.membership.role, departmentId },
+    select: publicUser,
   });
-  if (!department) {
-    throw new NotFoundException('Department not found');
-  }
-  return department.id;
-}
-
-function isMissingRecord(error: unknown) {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'P2025'
-  );
 }
