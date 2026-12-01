@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { PriorityBadge, StatusBadge } from '@/components/ui/badge';
 import {
   AdminSummary,
   ApiError,
@@ -10,36 +11,8 @@ import {
   clearToken,
   CurrentUser,
   getToken,
-  Priority,
-  TicketStatus,
 } from '@/lib/api';
-
-const statuses: TicketStatus[] = [
-  'OPEN',
-  'ASSIGNED',
-  'IN_PROGRESS',
-  'RESOLVED',
-  'CLOSED',
-  'REJECTED',
-];
-
-const priorities: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-
-const statusLabels: Record<TicketStatus, string> = {
-  OPEN: 'Open',
-  ASSIGNED: 'Assigned',
-  IN_PROGRESS: 'In progress',
-  RESOLVED: 'Resolved',
-  CLOSED: 'Closed',
-  REJECTED: 'Rejected',
-};
-
-const priorityLabels: Record<Priority, string> = {
-  LOW: 'Low',
-  MEDIUM: 'Medium',
-  HIGH: 'High',
-  URGENT: 'Urgent',
-};
+import { priorities, statuses } from '@/lib/labels';
 
 function resolutionText(averageResolutionMs: number | null) {
   if (averageResolutionMs === null) return 'No ticket has been resolved';
@@ -100,24 +73,24 @@ export function SummaryScreen() {
   }, [router]);
 
   if (!ready) {
-    return <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>;
+    return <p className="text-sm text-muted">Loading…</p>;
   }
 
   return (
     <section className="flex w-full max-w-md flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Summary</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-muted">
           <Link href="/" className="font-medium text-foreground">
             Back
           </Link>
         </p>
       </div>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
 
       {user && user.role !== 'ADMIN' ? (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted">
           Only an admin can see the summary.
         </p>
       ) : null}
@@ -126,10 +99,10 @@ export function SummaryScreen() {
         <>
           <div className="flex flex-col gap-2">
             <h2 className="text-sm font-medium">Status</h2>
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-2">
               {statuses.map((status) => (
-                <li key={status} className="flex justify-between text-sm">
-                  <span>{statusLabels[status]}</span>
+                <li key={status} className="flex items-center justify-between text-sm">
+                  <StatusBadge status={status} />
                   <span>{summary.byStatus[status]}</span>
                 </li>
               ))}
@@ -137,10 +110,10 @@ export function SummaryScreen() {
           </div>
           <div className="flex flex-col gap-2">
             <h2 className="text-sm font-medium">Priority</h2>
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-2">
               {priorities.map((priority) => (
-                <li key={priority} className="flex justify-between text-sm">
-                  <span>{priorityLabels[priority]}</span>
+                <li key={priority} className="flex items-center justify-between text-sm">
+                  <PriorityBadge priority={priority} />
                   <span>{summary.byPriority[priority]}</span>
                 </li>
               ))}

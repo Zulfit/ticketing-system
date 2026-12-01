@@ -1,26 +1,129 @@
 @import "tailwindcss";
 
+/*
+  Semantic colours for both colour schemes. prefers-color-scheme swaps the
+  variables; components only refer to the names. A manual toggle is later work.
+*/
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --background: #f3f5f7;
+  --foreground: #1c2430;
+  --surface: #ffffff;
+  --surface-muted: #e8edf2;
+  --muted: #5c6b7a;
+  --border: #d5dde5;
+  --focus: #1d4e89;
+  --accent: #1d4e89;
+  --accent-foreground: #ffffff;
+  --danger: #9f1d1a;
+  --danger-foreground: #ffffff;
+  --danger-surface: #fdeceb;
+
+  --status-open: #1d4e89;
+  --status-open-surface: #e7f0fa;
+  --status-assigned: #4c3d8f;
+  --status-assigned-surface: #ece9f8;
+  --status-in-progress: #8a5a00;
+  --status-in-progress-surface: #fbf3dd;
+  --status-resolved: #0f6b3c;
+  --status-resolved-surface: #e5f6ec;
+  --status-closed: #3e4c59;
+  --status-closed-surface: #e8edf2;
+  --status-rejected: #9f1d1a;
+  --status-rejected-surface: #fdeceb;
+
+  --priority-low: #3e4c59;
+  --priority-low-surface: #e8edf2;
+  --priority-medium: #1d4e89;
+  --priority-medium-surface: #e7f0fa;
+  --priority-high: #8a5a00;
+  --priority-high-surface: #fbf3dd;
+  --priority-urgent: #9f1d1a;
+  --priority-urgent-surface: #fdeceb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #10151b;
+    --foreground: #e7edf2;
+    --surface: #1a222c;
+    --surface-muted: #24303c;
+    --muted: #9aabba;
+    --border: #334554;
+    --focus: #9ec2ea;
+    --accent: #9ec2ea;
+    --accent-foreground: #0e1620;
+    --danger: #ffb4ab;
+    --danger-foreground: #3b0907;
+    --danger-surface: #4a2220;
+
+    --status-open: #b9d4f0;
+    --status-open-surface: #1a3048;
+    --status-assigned: #d4c8f5;
+    --status-assigned-surface: #2c2648;
+    --status-in-progress: #f5dd9a;
+    --status-in-progress-surface: #3a3014;
+    --status-resolved: #b6e7c8;
+    --status-resolved-surface: #143226;
+    --status-closed: #c5d0d8;
+    --status-closed-surface: #24303c;
+    --status-rejected: #ffb4ab;
+    --status-rejected-surface: #4a2220;
+
+    --priority-low: #c5d0d8;
+    --priority-low-surface: #24303c;
+    --priority-medium: #b9d4f0;
+    --priority-medium-surface: #1a3048;
+    --priority-high: #f5dd9a;
+    --priority-high-surface: #3a3014;
+    --priority-urgent: #ffb4ab;
+    --priority-urgent-surface: #4a2220;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-focus: var(--focus);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-surface: var(--danger-surface);
+
+  --color-status-open: var(--status-open);
+  --color-status-open-surface: var(--status-open-surface);
+  --color-status-assigned: var(--status-assigned);
+  --color-status-assigned-surface: var(--status-assigned-surface);
+  --color-status-in-progress: var(--status-in-progress);
+  --color-status-in-progress-surface: var(--status-in-progress-surface);
+  --color-status-resolved: var(--status-resolved);
+  --color-status-resolved-surface: var(--status-resolved-surface);
+  --color-status-closed: var(--status-closed);
+  --color-status-closed-surface: var(--status-closed-surface);
+  --color-status-rejected: var(--status-rejected);
+  --color-status-rejected-surface: var(--status-rejected-surface);
+
+  --color-priority-low: var(--priority-low);
+  --color-priority-low-surface: var(--priority-low-surface);
+  --color-priority-medium: var(--priority-medium);
+  --color-priority-medium-surface: var(--priority-medium-surface);
+  --color-priority-high: var(--priority-high);
+  --color-priority-high-surface: var(--priority-high-surface);
+  --color-priority-urgent: var(--priority-urgent);
+  --color-priority-urgent-surface: var(--priority-urgent-surface);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), sans-serif;
 }

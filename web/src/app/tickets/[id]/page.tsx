@@ -10,7 +10,7 @@ export default function TicketPage({
     <main className="flex flex-1 items-center justify-center px-6 py-16">
       <Suspense
         fallback={
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>
+          <p className="text-sm text-muted">Loading…</p>
         }
       >
         <TicketLoader params={params} />
