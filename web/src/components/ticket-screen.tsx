@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { PriorityBadge, StatusBadge } from '@/components/ui/badge';
@@ -635,9 +634,6 @@ export function TicketScreen({ id }: { id: string }) {
       <section className="flex w-full max-w-md flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Ticket</h1>
         <p>{error ?? 'You cannot see this ticket.'}</p>
-        <Link href="/" className="text-sm font-medium">
-          Back
-        </Link>
       </section>
     );
   }
@@ -669,15 +665,8 @@ export function TicketScreen({ id }: { id: string }) {
     departments.length > 0 ? departments : [ticket.department];
 
   return (
-    <article className="flex w-full max-w-md flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{ticket.title}</h1>
-        <p className="mt-1 text-sm text-muted">
-          <Link href="/" className="font-medium text-foreground">
-            Back
-          </Link>
-        </p>
-      </div>
+    <article className="flex w-full max-w-3xl flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">{ticket.title}</h1>
       <p>{ticket.description}</p>
       <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
         <dt className="text-muted">Location</dt>

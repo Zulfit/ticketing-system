@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -88,9 +87,6 @@ export function FileTicketScreen() {
       <section className="flex w-full max-w-md flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">File a ticket</h1>
         <p className="text-sm text-danger">{error ?? 'Could not load the form'}</p>
-        <Link href="/" className="text-sm font-medium">
-          Back
-        </Link>
       </section>
     );
   }
@@ -100,22 +96,14 @@ export function FileTicketScreen() {
       <section className="flex w-full max-w-md flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">File a ticket</h1>
         <p>Only a reporter can file a ticket.</p>
-        <Link href="/" className="text-sm font-medium">
-          Back
-        </Link>
       </section>
     );
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex w-full max-w-md flex-col gap-4">
+    <form onSubmit={onSubmit} className="flex w-full max-w-xl flex-col gap-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">File a ticket</h1>
-        <p className="mt-1 text-sm text-muted">
-          <Link href="/" className="font-medium text-foreground">
-            Back
-          </Link>
-        </p>
       </div>
       <label className="flex flex-col gap-1 text-sm">
         Title
