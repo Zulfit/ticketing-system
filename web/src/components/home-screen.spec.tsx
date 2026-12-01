@@ -58,6 +58,16 @@ function serve() {
       if (authorization !== 'Bearer token') return json({ message: 'Unauthorized' }, 401);
       if (path === '/auth/me') return json(reporter);
       if (path === '/departments') return json([{ id: 1, name: 'Facilities' }]);
+      if (path === '/tickets/counts') {
+        return json({
+          OPEN: 1,
+          ASSIGNED: 0,
+          IN_PROGRESS: 0,
+          RESOLVED: 0,
+          CLOSED: 0,
+          REJECTED: 0,
+        });
+      }
       if (path.startsWith('/tickets')) {
         return json({
           tickets: [

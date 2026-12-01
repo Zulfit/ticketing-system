@@ -3776,6 +3776,48 @@ describe('Tickets', () => {
       expect(after.body).toEqual(before.body);
     });
   });
+
+  it('counts only the tickets each role can see', async () => {
+    const { reporter, technician, admin, ticket } = await filedTicket(app);
+    const none = {
+      OPEN: 0,
+      ASSIGNED: 0,
+      IN_PROGRESS: 0,
+      RESOLVED: 0,
+      CLOSED: 0,
+      REJECTED: 0,
+    };
+
+    const reporterCounts = await request(app.getHttpServer())
+      .get('/api/tickets/counts')
+      .set('Authorization', `Bearer ${reporter.token}`)
+      .expect(200);
+    expect(reporterCounts.body).toEqual({ ...none, OPEN: 1 });
+
+    const hidden = await request(app.getHttpServer())
+      .get('/api/tickets/counts')
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(hidden.body).toEqual(none);
+
+    await request(app.getHttpServer())
+      .patch(`/api/tickets/${ticket.id}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assigneeId: technician.user.id })
+      .expect(200);
+
+    const assigned = await request(app.getHttpServer())
+      .get('/api/tickets/counts')
+      .set('Authorization', `Bearer ${technician.token}`)
+      .expect(200);
+    expect(assigned.body).toEqual({ ...none, ASSIGNED: 1 });
+
+    const adminCounts = await request(app.getHttpServer())
+      .get('/api/tickets/counts')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(adminCounts.body).toEqual({ ...none, ASSIGNED: 1 });
+  });
 });
 
 async function signIn(app: INestApplication, email: string) {

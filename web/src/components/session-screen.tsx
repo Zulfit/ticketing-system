@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ListedTicket, TicketList } from '@/components/ticket-list';
 import { Button } from '@/components/ui/button';
 import { Select, TextInput } from '@/components/ui/fields';
+import { StatusCounts, WorkTiles } from '@/components/work-tiles';
 import { ApiError, api, Role } from '@/lib/api';
 import { priorities, priorityLabels, statusLabels } from '@/lib/labels';
 
@@ -74,6 +75,8 @@ export function SessionScreen({
   const [departments, setDepartments] = useState<Department[]>([]);
   const [filters, setFilters] = useState<ListFilters>(emptyFilters);
   const [list, setList] = useState<TicketListPage>({ tickets: [], total: 0 });
+  const [counts, setCounts] = useState<StatusCounts | null>(null);
+  const [countsError, setCountsError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<TicketView>(storedView);
   const [listError, setListError] = useState<string | null>(null);
@@ -106,6 +109,18 @@ export function SessionScreen({
     let ignore = false;
 
     async function load() {
+      const countsTask = api<StatusCounts>('/tickets/counts')
+        .then((loaded) => {
+          if (!ignore) setCounts(loaded);
+        })
+        .catch((caught) => {
+          if (ignore) return;
+          if (isUnauthorized(caught)) {
+            onUnauthorizedRef.current();
+            return;
+          }
+          setCountsError(errorText(caught, 'Could not load counts'));
+        });
       try {
         const listed = await api<Department[]>('/departments');
         if (!ignore) setDepartments(listed);
@@ -118,6 +133,7 @@ export function SessionScreen({
         setListError(errorText(caught, 'Could not load departments'));
       }
       if (!ignore) await loadList(emptyFilters);
+      void countsTask;
     }
 
     load().finally(() => {
@@ -135,6 +151,10 @@ export function SessionScreen({
     void loadList(next);
   }
 
+  function chooseTile(status: string) {
+    applyFilters({ status: filters.status === status ? '' : status });
+  }
+
   function chooseView(next: TicketView) {
     setView(next);
     localStorage.setItem(viewKey, next);
@@ -150,6 +170,8 @@ export function SessionScreen({
   return (
     <section className="flex w-full flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">My Work</h1>
+      {countsError ? <p className="text-sm text-danger">{countsError}</p> : null}
+      <WorkTiles role={role} counts={counts} status={filters.status} onSelect={chooseTile} />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-medium">Tickets</h2>
