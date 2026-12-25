@@ -2,50 +2,35 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ListedTicket, TicketList } from '@/components/ticket-list';
-import { Button } from '@/components/ui/button';
-import { Select, TextInput } from '@/components/ui/fields';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { TextInput } from '@/components/ui/fields';
+import { cn } from '@/components/ui/cn';
 import { WorkSkeleton } from '@/components/ui/skeleton';
-import { StatusCounts, WorkTiles } from '@/components/work-tiles';
 import { ApiError, api, Role } from '@/lib/api';
-import { priorities, priorityLabels, statusLabels } from '@/lib/labels';
-
-type TicketView = 'cards' | 'table';
-
-const viewKey = 'ticket-view';
+import { listChipStatuses, statusLabel, type ListChipStatus } from '@/lib/labels';
 
 type TicketListPage = {
   tickets: ListedTicket[];
   total: number;
 };
 
-type Department = {
-  id: number;
-  name: string;
-};
-
-type ListFilters = {
-  status: string;
-  priority: string;
-  departmentId: string;
+type TicketListFilters = {
+  status: '' | ListChipStatus;
   search: string;
   page: number;
 };
 
 const pageLimit = 10;
 
-const emptyFilters: ListFilters = {
+const emptyFilters: TicketListFilters = {
   status: '',
-  priority: '',
-  departmentId: '',
   search: '',
   page: 1,
 };
 
-function ticketListPath(filters: ListFilters) {
+function ticketListPath(filters: TicketListFilters) {
   const params = new URLSearchParams();
   if (filters.status) params.set('status', filters.status);
-  if (filters.priority) params.set('priority', filters.priority);
-  if (filters.departmentId) params.set('departmentId', filters.departmentId);
   const search = filters.search.trim();
   if (search) params.set('search', search);
   params.set('page', String(filters.page));
@@ -61,9 +46,13 @@ function errorText(caught: unknown, fallback: string) {
   return caught instanceof Error ? caught.message : fallback;
 }
 
-function storedView(): TicketView {
-  if (typeof localStorage === 'undefined') return 'cards';
-  return localStorage.getItem(viewKey) === 'table' ? 'table' : 'cards';
+function chipClass(selected: boolean) {
+  return cn(
+    'rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+    selected
+      ? 'bg-foreground text-background'
+      : 'border border-border bg-surface text-foreground',
+  );
 }
 
 export function SessionScreen({
@@ -73,13 +62,9 @@ export function SessionScreen({
   role: Role;
   onUnauthorized: () => void;
 }) {
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [filters, setFilters] = useState<ListFilters>(emptyFilters);
+  const [filters, setFilters] = useState<TicketListFilters>(emptyFilters);
   const [list, setList] = useState<TicketListPage>({ tickets: [], total: 0 });
-  const [counts, setCounts] = useState<StatusCounts | null>(null);
-  const [countsError, setCountsError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [view, setView] = useState<TicketView>(storedView);
   const [listError, setListError] = useState<string | null>(null);
   const requestId = useRef(0);
   const onUnauthorizedRef = useRef(onUnauthorized);
@@ -88,7 +73,7 @@ export function SessionScreen({
     onUnauthorizedRef.current = onUnauthorized;
   }, [onUnauthorized]);
 
-  async function loadList(next: ListFilters) {
+  async function loadList(next: TicketListFilters) {
     const id = requestId.current + 1;
     requestId.current = id;
     setListError(null);
@@ -109,35 +94,7 @@ export function SessionScreen({
   useEffect(() => {
     let ignore = false;
 
-    async function load() {
-      const countsTask = api<StatusCounts>('/tickets/counts')
-        .then((loaded) => {
-          if (!ignore) setCounts(loaded);
-        })
-        .catch((caught) => {
-          if (ignore) return;
-          if (isUnauthorized(caught)) {
-            onUnauthorizedRef.current();
-            return;
-          }
-          setCountsError(errorText(caught, 'Could not load counts'));
-        });
-      try {
-        const listed = await api<Department[]>('/departments');
-        if (!ignore) setDepartments(listed);
-      } catch (caught) {
-        if (ignore) return;
-        if (isUnauthorized(caught)) {
-          onUnauthorizedRef.current();
-          return;
-        }
-        setListError(errorText(caught, 'Could not load departments'));
-      }
-      if (!ignore) await loadList(emptyFilters);
-      void countsTask;
-    }
-
-    load().finally(() => {
+    loadList(emptyFilters).finally(() => {
       if (!ignore) setReady(true);
     });
 
@@ -146,19 +103,10 @@ export function SessionScreen({
     };
   }, []);
 
-  function applyFilters(patch: Partial<ListFilters>) {
+  function applyFilters(patch: Partial<TicketListFilters>) {
     const next = { ...filters, ...patch, page: patch.page ?? 1 };
     setFilters(next);
     void loadList(next);
-  }
-
-  function chooseTile(status: string) {
-    applyFilters({ status: filters.status === status ? '' : status });
-  }
-
-  function chooseView(next: TicketView) {
-    setView(next);
-    localStorage.setItem(viewKey, next);
   }
 
   if (!ready) {
@@ -167,119 +115,72 @@ export function SessionScreen({
 
   const onFirstPage = filters.page <= 1;
   const onLastPage = filters.page * pageLimit >= list.total;
+  const filtered = filters.status !== '' || filters.search.trim() !== '';
 
   return (
     <section className="flex w-full flex-col gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">My Work</h1>
-      {countsError ? <p role="alert" className="text-sm text-danger">{countsError}</p> : null}
-      <WorkTiles role={role} counts={counts} status={filters.status} onSelect={chooseTile} />
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-medium">Tickets</h2>
-          <div className="flex gap-2" role="group" aria-label="Ticket view">
-            <Button
-              type="button"
-              variant={view === 'cards' ? 'primary' : 'secondary'}
-              aria-pressed={view === 'cards'}
-              onClick={() => chooseView('cards')}
-            >
-              Cards
-            </Button>
-            <Button
-              type="button"
-              variant={view === 'table' ? 'primary' : 'secondary'}
-              aria-pressed={view === 'table'}
-              onClick={() => chooseView('table')}
-            >
-              Table
-            </Button>
-          </div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">All tickets</h1>
+          <p className="text-sm text-muted">Open tickets need a technician first.</p>
         </div>
-        <label className="flex flex-col gap-1 text-sm">
-          Search
-          <TextInput
-            type="search"
-            value={filters.search}
-            onChange={(event) => applyFilters({ search: event.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Status
-          <Select
-            value={filters.status}
-            onChange={(event) => applyFilters({ status: event.target.value })}
-          >
-            <option value="">Any</option>
-            {Object.entries(statusLabels).map(([status, label]) => (
-              <option key={status} value={status}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Priority
-          <Select
-            value={filters.priority}
-            onChange={(event) => applyFilters({ priority: event.target.value })}
-          >
-            <option value="">Any</option>
-            {priorities.map((priority) => (
-              <option key={priority} value={priority}>
-                {priorityLabels[priority]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Department
-          <Select
-            value={filters.departmentId}
-            onChange={(event) => applyFilters({ departmentId: event.target.value })}
-          >
-            <option value="">Any</option>
-            {departments.map((department) => (
-              <option key={department.id} value={department.id}>
-                {department.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <p className="text-sm text-muted">
-          {list.total} {list.total === 1 ? 'ticket' : 'tickets'}
-        </p>
-        {listError ? <p role="alert" className="text-sm text-danger">{listError}</p> : null}
-        <TicketList
-          tickets={list.tickets}
-          view={view}
-          role={role}
-          filtered={
-            filters.status !== '' ||
-            filters.priority !== '' ||
-            filters.departmentId !== '' ||
-            filters.search.trim() !== ''
-          }
-        />
-        <div className="flex gap-2">
-          <Button
+        {role === 'REPORTER' ? (
+          <ButtonLink href="/tickets/new">File a ticket</ButtonLink>
+        ) : null}
+      </div>
+      <TextInput
+        type="search"
+        aria-label="Search by title"
+        placeholder="Search by title"
+        value={filters.search}
+        onChange={(event) => applyFilters({ search: event.target.value })}
+        className="max-w-md"
+      />
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
+        <button
+          type="button"
+          aria-pressed={filters.status === ''}
+          onClick={() => applyFilters({ status: '' })}
+          className={chipClass(filters.status === '')}
+        >
+          All
+        </button>
+        {listChipStatuses.map((status) => (
+          <button
+            key={status}
             type="button"
-            variant="secondary"
-            disabled={onFirstPage}
-            onClick={() => applyFilters({ page: filters.page - 1 })}
-            className="flex-1"
+            aria-pressed={filters.status === status}
+            onClick={() => applyFilters({ status })}
+            className={chipClass(filters.status === status)}
           >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={onLastPage}
-            onClick={() => applyFilters({ page: filters.page + 1 })}
-            className="flex-1"
-          >
-            Next
-          </Button>
-        </div>
+            {statusLabel(status)}
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-muted">
+        {list.total} {list.total === 1 ? 'ticket' : 'tickets'}
+      </p>
+      {listError ? <p role="alert" className="text-sm text-danger">{listError}</p> : null}
+      <TicketList tickets={list.tickets} filtered={filtered} />
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={onFirstPage}
+          onClick={() => applyFilters({ page: filters.page - 1 })}
+          className="flex-1"
+        >
+          Previous
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={onLastPage}
+          onClick={() => applyFilters({ page: filters.page + 1 })}
+          className="flex-1"
+        >
+          Next
+        </Button>
       </div>
     </section>
   );

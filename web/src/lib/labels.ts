@@ -19,6 +19,16 @@ export const priorityLabels: Record<Priority, string> = {
 export const statuses = Object.keys(statusLabels) as TicketStatus[];
 export const priorities = Object.keys(priorityLabels) as Priority[];
 
+export const listChipStatuses = [
+  'OPEN',
+  'ASSIGNED',
+  'IN_PROGRESS',
+  'RESOLVED',
+  'CLOSED',
+] as const satisfies readonly TicketStatus[];
+
+export type ListChipStatus = (typeof listChipStatuses)[number];
+
 export function statusLabel(status: TicketStatus) {
   return statusLabels[status];
 }

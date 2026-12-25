@@ -121,7 +121,8 @@ describe('DepartmentsScreen', () => {
     const user = userEvent.setup();
     render(<DepartmentsScreen />);
 
-    await user.click(await screen.findByRole('button', { name: 'Delete Facilities' }));
+    expect(await screen.findByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
+    await user.click(screen.getByRole('button', { name: 'Delete Facilities' }));
     await user.selectOptions(
       await screen.findByRole('combobox', {
         name: 'New department or role for Taylor Technician',
@@ -208,5 +209,6 @@ describe('DepartmentsScreen', () => {
 
     expect(await screen.findByText('Facilities')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete Facilities' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   });
 });

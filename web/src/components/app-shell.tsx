@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
-import { ApiError, api, clearToken, CurrentUser, getToken, Role, roleLabel } from '@/lib/api';
+import { ApiError, api, clearToken, CurrentUser, getToken, roleLabel } from '@/lib/api';
 
-type NavIconName = 'work' | 'file' | 'departments' | 'users' | 'summary';
+type NavIconName = 'work' | 'departments' | 'summary';
 
 type NavItem = {
   href: string;
@@ -17,26 +17,15 @@ type NavItem = {
 
 const navIconPaths: Record<NavIconName, string> = {
   work: 'M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z',
-  file: 'M12 5v14M5 12h14',
   departments: 'M4 20V9l8-5 8 5v11H4Zm5-6h2v2H9v-2Zm4 0h2v2h-2v-2Z',
-  users: 'M9 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.5-1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3.5 19.5c.4-2.2 2.4-3.5 5.5-3.5s5.1 1.3 5.5 3.5M14 16.2c1.2-.2 2.6.2 3.6 1.3.6.7 1 1.4 1.2 2',
   summary: 'M5 19V10M12 19V5M19 19v-7',
 };
 
-function navItemsFor(role: Role): NavItem[] {
-  const items: NavItem[] = [{ href: '/', label: 'My Work', icon: 'work' }];
-  if (role === 'REPORTER') {
-    items.push({ href: '/tickets/new', label: 'File a ticket', icon: 'file' });
-  }
-  items.push({ href: '/departments', label: 'Departments', icon: 'departments' });
-  if (role === 'ADMIN') {
-    items.push(
-      { href: '/users', label: 'Users', icon: 'users' },
-      { href: '/summary', label: 'Summary', icon: 'summary' },
-    );
-  }
-  return items;
-}
+const navItems: NavItem[] = [
+  { href: '/', label: 'Tickets', icon: 'work' },
+  { href: '/summary', label: 'Summary', icon: 'summary' },
+  { href: '/departments', label: 'Departments', icon: 'departments' },
+];
 
 function isCurrentPath(href: string, pathname: string) {
   if (href === '/') {
@@ -130,22 +119,38 @@ export function AppShell({
     return <p className="p-6 text-sm text-muted">Loading…</p>;
   }
 
-  const items = navItemsFor(user.role);
   const navigation = (
-    <PrimaryNav items={items} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+    <PrimaryNav items={navItems} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+  );
+  const sidebar = (
+    <>
+      <div className="px-4 pt-5 pb-2">
+        <Link href="/" className="text-sm font-semibold tracking-tight">
+          Maintenance tickets
+        </Link>
+      </div>
+      {navigation}
+      <div className="mt-auto border-t border-border p-3">
+        <p className="px-3 text-sm font-medium">{user.name}</p>
+        <p className="px-3 pb-3 text-sm text-muted">{roleLabel(user.role)}</p>
+        <Button type="button" variant="secondary" onClick={signOut} className="w-full">
+          Sign out
+        </Button>
+      </div>
+    </>
   );
 
   return (
     <div className="flex min-h-full w-full flex-1 bg-background">
       {narrow ? null : (
         <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-surface">
-          {navigation}
+          {sidebar}
         </aside>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="z-40 border-b border-border bg-surface">
-          <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-            {narrow ? (
+        {narrow ? (
+          <header className="z-40 border-b border-border bg-surface">
+            <div className="flex items-center gap-3 px-4 py-3">
               <Button
                 type="button"
                 variant="secondary"
@@ -155,23 +160,12 @@ export function AppShell({
               >
                 Menu
               </Button>
-            ) : null}
-            <Link href="/" className="text-sm font-semibold tracking-tight">
-              Maintenance tickets
-            </Link>
-            <div className="ml-auto flex items-center gap-2">
-              {user.role === 'REPORTER' ? (
-                <ButtonLink href="/tickets/new">File a ticket</ButtonLink>
-              ) : null}
-              <Button type="button" variant="secondary" onClick={signOut}>
-                Sign out
-              </Button>
+              <Link href="/" className="text-sm font-semibold tracking-tight">
+                Maintenance tickets
+              </Link>
             </div>
-          </div>
-          <p className="px-4 pb-3 text-sm text-muted">
-            {user.name} · {roleLabel(user.role)}
-          </p>
-        </header>
+          </header>
+        ) : null}
         <div className="relative flex min-h-0 flex-1 flex-col">
           {narrow && menuOpen ? (
             <>
@@ -185,7 +179,7 @@ export function AppShell({
                 id="app-nav"
                 className="absolute inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-border bg-surface"
               >
-                {navigation}
+                {sidebar}
               </aside>
             </>
           ) : null}
@@ -216,10 +210,10 @@ function PrimaryNav({
             aria-current={current ? 'page' : undefined}
             onClick={onNavigate}
             className={cn(
-              'flex items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+              'flex items-center gap-3 rounded-lg px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
               current
-                ? 'border-accent bg-surface-muted font-medium text-foreground'
-                : 'border-transparent text-muted hover:bg-surface-muted hover:text-foreground',
+                ? 'bg-surface-muted font-medium text-foreground'
+                : 'text-muted hover:bg-surface-muted hover:text-foreground',
             )}
           >
             <NavIcon name={item.icon} />

@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('AppShell', () => {
-  it('shows My Work, filing, and departments to a reporter, and highlights the current page', () => {
+  it('shows Tickets, Summary, and Departments, and leaves Tickets unselected on the file form', () => {
     pathname.current = '/tickets/new';
     render(
       <AppShell user={reporter}>
@@ -82,19 +82,18 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
-    expect(screen.getByRole('link', { name: 'My Work' })).not.toHaveAttribute('aria-current');
-    const fileLinks = screen.getAllByRole('link', { name: 'File a ticket' });
-    expect(fileLinks).toHaveLength(2);
-    expect(fileLinks.some((link) => link.getAttribute('aria-current') === 'page')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Tickets' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Summary' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Departments' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Summary' })).not.toBeInTheDocument();
-    expect(screen.getByText('Riley Reporter · Reporter')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'File a ticket' })).not.toBeInTheDocument();
+    expect(screen.getByText('Riley Reporter')).toBeInTheDocument();
+    expect(screen.getByText('Reporter')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.getByText('File form')).toBeInTheDocument();
   });
 
-  it('highlights My Work on a ticket', () => {
+  it('highlights Tickets on a ticket', () => {
     pathname.current = '/tickets/12';
     render(
       <AppShell user={reporter}>
@@ -102,25 +101,26 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
-    expect(screen.getByRole('link', { name: 'My Work' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('hides filing from a technician and keeps departments', () => {
+  it('shows the same three items to a technician', () => {
     render(
       <AppShell user={technician}>
         <p>Work</p>
       </AppShell>,
     );
 
-    expect(screen.getByRole('link', { name: 'My Work' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Summary' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Departments' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'File a ticket' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Summary' })).not.toBeInTheDocument();
-    expect(screen.getByText('Taylor Technician · Technician')).toBeInTheDocument();
+    expect(screen.getByText('Taylor Technician')).toBeInTheDocument();
+    expect(screen.getByText('Technician')).toBeInTheDocument();
   });
 
-  it('shows users and summary to an admin, and not filing', () => {
+  it('highlights Summary for an admin and keeps Users out of the sidebar', () => {
     pathname.current = '/summary';
     render(
       <AppShell user={admin}>
@@ -128,12 +128,13 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
-    expect(screen.getByRole('link', { name: 'My Work' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tickets' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Departments' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Users' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Summary' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'File a ticket' })).not.toBeInTheDocument();
-    expect(screen.getByText('Avery Admin · Admin')).toBeInTheDocument();
+    expect(screen.getByText('Avery Admin')).toBeInTheDocument();
+    expect(screen.getByText('Admin')).toBeInTheDocument();
   });
 
   it('opens the sidebar as a menu on a narrow screen and closes it from a link', async () => {
@@ -149,19 +150,19 @@ describe('AppShell', () => {
       'aria-expanded',
       'false',
     );
-    expect(screen.queryByRole('link', { name: 'My Work' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'File a ticket' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tickets' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Menu' }));
 
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('link', { name: 'My Work' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Summary' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Departments' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'My Work' }));
+    await user.click(screen.getByRole('link', { name: 'Tickets' }));
 
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: 'My Work' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tickets' })).not.toBeInTheDocument();
   });
 
   it('signs out and leaves the shell', async () => {

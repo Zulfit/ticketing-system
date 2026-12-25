@@ -76,6 +76,7 @@ function serve() {
               title: 'Leaking pipe under the pantry sink',
               status: 'OPEN',
               priority: 'HIGH',
+              location: 'Level 2 pantry',
               department: { id: 1, name: 'Facilities' },
               creator: { id: 1, name: 'Riley Reporter' },
               assignee: null,
@@ -105,11 +106,11 @@ describe('HomeScreen', () => {
     render(<HomeScreen />);
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'My Work' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tickets' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
-  it('opens My Work inside the shell after sign-in and returns to sign-in on sign out', async () => {
+  it('opens the ticket list inside the shell after sign-in and returns to sign-in on sign out', async () => {
     serve();
     const user = userEvent.setup();
     render(<HomeScreen />);
@@ -118,9 +119,12 @@ describe('HomeScreen', () => {
     await user.type(screen.getByLabelText('Password'), 'password');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByRole('heading', { name: 'My Work' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'My Work' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('link', { name: 'File a ticket' })).toHaveLength(2);
+    expect(await screen.findByRole('heading', { name: 'All tickets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'File a ticket' })).toHaveAttribute(
+      'href',
+      '/tickets/new',
+    );
     const ticket = screen.getByRole('link', { name: 'Leaking pipe under the pantry sink' });
     expect(ticket.closest('li')).toHaveTextContent('Open');
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
@@ -129,6 +133,6 @@ describe('HomeScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(localStorage.getItem('access_token')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'My Work' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tickets' })).not.toBeInTheDocument();
   });
 });

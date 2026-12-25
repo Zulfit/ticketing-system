@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -188,7 +189,14 @@ export function DepartmentsScreen() {
 
   return (
     <section className="flex w-full max-w-3xl flex-col gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Departments</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Departments</h1>
+        {admin ? (
+          <Link href="/users" className="text-sm font-medium">
+            Users
+          </Link>
+        ) : null}
+      </div>
 
       {admin ? (
         <form onSubmit={addDepartment} className="flex flex-col gap-3">
